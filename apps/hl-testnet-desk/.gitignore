@@ -1,0 +1,8 @@
+node_modules/
+.env
+data/
+build/
+dist/
+
+# root .gitignore ignores *.html — the dashboard must be tracked
+!public/index.html

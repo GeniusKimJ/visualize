@@ -1,0 +1,26 @@
+{
+  "name": "hl-testnet-desk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hyperliquid testnet auto-trading desk (paper / testnet only) with live dashboard",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "verify-signing": "node scripts/verify-signing.js",
+    "test": "node --test test/*.test.js",
+    "build:exe": "node scripts/build-exe.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@msgpack/msgpack": "^3.1.3",
+    "ethers": "^6.17.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
+}
