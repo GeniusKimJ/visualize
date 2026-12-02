@@ -70,7 +70,7 @@ export const config = {
 if (MODE === 'testnet' && !/^0x[0-9a-fA-F]{64}$/.test(config.HL_API_PRIVATE_KEY)) {
   throw new Error('MODE=testnet requires HL_API_PRIVATE_KEY (0x + 64 hex chars) — the API wallet key from app.hyperliquid-testnet.xyz/API. See README.');
 }
-if (config.HL_ACCOUNT_ADDRESS && !/^0x[0-9a-fA-F]{40}$/.test(config.HL_ACCOUNT_ADDRESS)) {
+if (MODE === 'testnet' && config.HL_ACCOUNT_ADDRESS && !/^0x[0-9a-fA-F]{40}$/.test(config.HL_ACCOUNT_ADDRESS)) {
   throw new Error('HL_ACCOUNT_ADDRESS must be a 0x-prefixed 40-hex-char address.');
 }
 
