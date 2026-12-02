@@ -16,12 +16,18 @@ candles / ctxs       변동성(게이트)          (+선택: LLM 승인/거부) 
 
 ## 빠른 시작 (페이퍼 모드, 키 불필요)
 
+준비물: [Node.js](https://nodejs.org) 22 LTS(20.12 이상), Git
+
 ```bash
-cd apps/hl-testnet-desk
+git clone https://github.com/GeniusKimJ/visualize.git
+cd visualize/apps/hl-testnet-desk
 npm install
-cp .env.example .env        # 기본값: MODE=paper, DATA_NET=mainnet
-npm start                   # → http://127.0.0.1:8787
+cp .env.example .env        # Windows: copy .env.example .env
+npm start                   # → 브라우저에서 http://127.0.0.1:8787
 ```
+
+- 종료할 때는 터미널에서 `Ctrl+C`를 누릅니다.
+- 설정을 바꾸려면 `.env`를 메모장으로 편집한 뒤 다시 `npm start` 하세요.
 
 - 페이퍼 모드는 **메인넷 실시세를 읽기만** 하고, 체결은 내부에서 시뮬레이션합니다.
   수수료 0.045%, 슬리피지, 시간당 펀딩비, 청산가를 반영합니다.

@@ -5,11 +5,10 @@
   "description": "Hyperliquid testnet auto-trading desk (paper / testnet only) with live dashboard",
   "type": "module",
   "engines": {
-    "node": ">=20.6"
+    "node": ">=20.12"
   },
   "scripts": {
     "start": "node src/server.js",
-    "paper": "MODE=paper node src/server.js",
     "verify-signing": "node scripts/verify-signing.js",
     "test": "node --test test/*.test.js"
   },
