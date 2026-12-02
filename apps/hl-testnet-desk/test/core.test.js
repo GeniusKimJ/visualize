@@ -173,3 +173,21 @@ test('mcp: initialize, tools/list, tools/call against a fake desk', async () => 
   const down = await handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_status', arguments: {} } });
   assert.match(down.result.content[0].text, /not reachable/);
 });
+
+// ---------------------------------------------------------------- remote access auth
+import { authorize, isLocal } from '../src/auth.js';
+
+test('auth: local always allowed, remote needs token, view-only by default', () => {
+  const req = (ip, headers = {}) => ({ socket: { remoteAddress: ip }, headers });
+  const u = (q = '') => new URL('http://x/' + q);
+  const cfg = { DASHBOARD_TOKEN: 'secret-token-123', REMOTE_CONTROL: '0' };
+  assert.ok(isLocal('::ffff:127.0.0.1'));
+  assert.deepEqual(authorize(req('127.0.0.1'), u(), cfg), { ok: true, local: true, canControl: true });
+  assert.equal(authorize(req('100.101.1.2'), u(), cfg).code, 401);
+  const viaQuery = authorize(req('100.101.1.2'), u('?token=secret-token-123'), cfg);
+  assert.equal(viaQuery.ok, true); assert.equal(viaQuery.setCookie, true); assert.equal(viaQuery.canControl, false);
+  const viaCookie = authorize(req('100.101.1.2', { cookie: 'a=1; hl_token=secret-token-123' }), u(), { ...cfg, REMOTE_CONTROL: '1' });
+  assert.equal(viaCookie.canControl, true);
+  for (let i = 0; i < 8; i++) authorize(req('10.9.9.9'), u('?token=wrong' + i), cfg);
+  assert.equal(authorize(req('10.9.9.9'), u('?token=secret-token-123'), cfg).code, 429);
+});

@@ -30,12 +30,18 @@ if (!['paper', 'testnet'].includes(MODE)) {
 const DATA_NET = MODE === 'testnet' ? 'testnet' : str('DATA_NET', 'mainnet').toLowerCase();
 
 const leverage = num('LEVERAGE', 3);
+const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];
+const REMOTE_ACCESS = str('REMOTE_ACCESS', '0') === '1';
 
 export const config = {
   ROOT,
   MODE,
   DATA_NET,
-  HOST: str('HOST', '127.0.0.1'),
+  // remote (phone) access: REMOTE_ACCESS=1 listens on all interfaces and requires DASHBOARD_TOKEN
+  REMOTE: REMOTE_ACCESS || !LOOPBACK.includes(str('HOST', '127.0.0.1')),
+  HOST: REMOTE_ACCESS && LOOPBACK.includes(str('HOST', '127.0.0.1')) ? '0.0.0.0' : str('HOST', '127.0.0.1'),
+  DASHBOARD_TOKEN: str('DASHBOARD_TOKEN', ''),
+  REMOTE_CONTROL: str('REMOTE_CONTROL', '0'),     // 1 = remote clients may pause / close / kill
   PORT: num('PORT', 8787),
   OPEN_BROWSER: str('OPEN_BROWSER', 'auto'),    // auto (exe only) | 1 | 0
 
@@ -88,6 +94,10 @@ if (MODE === 'testnet' && config.HL_ACCOUNT_ADDRESS && !/^0x[0-9a-fA-F]{40}$/.te
 
 if (!/^(all|any|majority|primary:(claude|grok))$/.test(config.LLM_COMBINE)) {
   throw new Error('LLM_COMBINE must be all | any | majority | primary:claude | primary:grok');
+}
+
+if (config.DASHBOARD_TOKEN && config.DASHBOARD_TOKEN.length < 12) {
+  throw new Error('DASHBOARD_TOKEN must be at least 12 characters (or leave it empty to auto-generate one).');
 }
 
 if (leverage > LEVERAGE_HARD_CAP) {

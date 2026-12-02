@@ -1,6 +1,9 @@
 // HTTP server: dashboard + Server-Sent Events stream + control endpoints.
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
 import { exec } from 'node:child_process';
+import { authorize, tokenCookie, loginPage, newToken, reachableAddresses } from './auth.js';
 import { config } from './config.js';
 import { Engine } from './engine.js';
 import { IS_SEA, readAsset } from './runtime.js';
@@ -17,6 +20,20 @@ function json(res, code, obj) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    const auth = authorize(req, url, config);
+    if (!auth.ok) {
+      if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        res.writeHead(auth.code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        return res.end(loginPage(auth.reason));
+      }
+      return json(res, auth.code, { error: auth.reason });
+    }
+    if (auth.setCookie) {
+      // token arrived in the URL: move it into a cookie and drop it from the address bar
+      res.writeHead(302, { 'set-cookie': tokenCookie(config.DASHBOARD_TOKEN), location: '/' });
+      return res.end();
+    }
+    if (req.method === 'GET' && url.pathname === '/api/me') return json(res, 200, { local: auth.local, canControl: auth.canControl });
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(INDEX_CACHED ?? readAsset('index.html'));
@@ -38,6 +55,7 @@ const server = http.createServer(async (req, res) => {
 
     // control endpoints: POST only, same-origin (blocks cross-site form posts)
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+      if (!auth.canControl && url.pathname !== '/api/chart') return json(res, 403, { error: 'remote access is view-only (set REMOTE_CONTROL=1 in .env to allow commands)' });
       const origin = req.headers.origin;
       if (origin && origin !== `http://${req.headers.host}`) return json(res, 403, { error: 'cross-origin' });
       switch (url.pathname) {
@@ -79,6 +97,7 @@ function openBrowser(url) {
 }
 
 async function main() {
+  if (config.REMOTE) ensureToken();
   const url = `http://${config.HOST === '0.0.0.0' ? '127.0.0.1' : config.HOST}:${config.PORT}`;
   const autoOpen = config.OPEN_BROWSER === '1' || (config.OPEN_BROWSER === 'auto' && IS_SEA);
   // bind the port first so a second copy fails fast instead of trading twice
@@ -93,7 +112,29 @@ async function main() {
   });
   await engine.start();
   console.log(`\n  HL desk (${config.MODE.toUpperCase()}, data=${config.DATA_NET}) → ${url}\n  종료: Ctrl+C\n`);
+  if (config.REMOTE) printRemoteInfo();
   if (autoOpen) openBrowser(url);
+}
+
+function ensureToken() {
+  if (config.DASHBOARD_TOKEN) return;
+  config.DASHBOARD_TOKEN = newToken();
+  const envFile = path.join(config.ROOT, '.env');
+  try {
+    fs.appendFileSync(envFile, `\n# auto-generated for remote access — keep it secret\nDASHBOARD_TOKEN=${config.DASHBOARD_TOKEN}\n`);
+  } catch (e) { console.warn('[remote] could not save token to .env:', e.message); }
+}
+
+function printRemoteInfo() {
+  const addrs = reachableAddresses();
+  console.log('  ── 외부 접속 (REMOTE_ACCESS=1) ─────────────────────────────');
+  console.log(`  권한: ${config.REMOTE_CONTROL === '1' ? '조회 + 명령' : '조회 전용 (REMOTE_CONTROL=1 이면 명령 허용)'}`);
+  if (!addrs.length) console.log('  네트워크 주소를 찾지 못했습니다.');
+  for (const a of addrs) {
+    console.log(`  ${a.tailscale ? '[Tailscale · 외부에서]' : '[같은 와이파이]     '} http://${a.address}:${config.PORT}/?token=${config.DASHBOARD_TOKEN}`);
+  }
+  if (!addrs.some((a) => a.tailscale)) console.log('  (Tailscale 주소 없음 — 밖에서 보려면 PC와 휴대폰에 Tailscale 을 설치하세요)');
+  console.log('  위 주소를 휴대폰에서 한 번 열면 토큰이 저장됩니다. 토큰은 남에게 보여주지 마세요.\n');
 }
 
 function shutdown() {

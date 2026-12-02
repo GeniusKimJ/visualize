@@ -21,6 +21,14 @@ HL Desk — Hyperliquid 테스트넷 자동매매 데스크 (실행 파일 버�
 - 거래 기록은 exe 옆 data\paper-state.json 에 저장됩니다.
   처음부터 다시 하려면 data 폴더를 지우세요.
 
+[휴대폰에서 보기]
+- .env 에서 REMOTE_ACCESS=1 로 바꾸고 exe 를 다시 실행합니다.
+- 콘솔 창에 "http://IP:8787/?token=…" 주소가 나옵니다. 휴대폰에서 이 주소를 한 번 열면 끝.
+- 집 밖(LTE/5G)에서 보려면 PC 와 휴대폰에 Tailscale(무료)을 설치하고 같은 계정으로 로그인하세요.
+  콘솔에 [Tailscale · 외부에서] 주소가 표시됩니다.
+- 기본은 조회 전용입니다. 휴대폰에서 일시정지/청산/킬스위치까지 하려면 REMOTE_CONTROL=1.
+- 토큰(DASHBOARD_TOKEN)은 비밀번호입니다. 남에게 보여주지 마세요.
+
 [테스트넷 실주문]
 - .env 에서 MODE=testnet, HL_ACCOUNT_ADDRESS, HL_API_PRIVATE_KEY 를 채웁니다.
   (app.hyperliquid-testnet.xyz 의 API 메뉴에서 만든 API 지갑 키 — 출금 권한 없음)
