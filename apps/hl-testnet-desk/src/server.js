@@ -52,6 +52,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, engine.trades.slice(-n));
     }
     if (req.method === 'GET' && url.pathname === '/api/llm') return json(res, 200, engine.snapshot().llm);
+    if (req.method === 'GET' && url.pathname === '/api/learn') return json(res, 200, engine.learner.summary());
 
     // control endpoints: POST only, same-origin (blocks cross-site form posts)
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
@@ -63,6 +64,9 @@ const server = http.createServer(async (req, res) => {
         case '/api/resume': engine.resume(); return json(res, 200, { ok: true });
         case '/api/kill': await engine.kill(); return json(res, 200, { ok: true });
         case '/api/chart': engine.setChart(String(url.searchParams.get('coin') || '').toUpperCase()); return json(res, 200, { ok: true });
+        case '/api/learn/train': return json(res, 200, engine.learner.enabled ? engine.learner.train('manual') : { ok: false, error: 'LEARN=off' });
+        case '/api/learn/promote': return json(res, 200, engine.learner.promote('manual promote'));
+        case '/api/learn/rollback': return json(res, 200, engine.learner.rollback());
         case '/api/params': {
           let body = '';
           for await (const chunk of req) { body += chunk; if (body.length > 10_000) break; }

@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { floatToWire, roundPrice, roundSize, priceToWire } from '../src/hl/format.js';
 import { actionHash, signL1Action, makeWallet } from '../src/hl/signing.js';
@@ -190,4 +192,61 @@ test('auth: local always allowed, remote needs token, view-only by default', () 
   assert.equal(viaCookie.canControl, true);
   for (let i = 0; i < 8; i++) authorize(req('10.9.9.9'), u('?token=wrong' + i), cfg);
   assert.equal(authorize(req('10.9.9.9'), u('?token=secret-token-123'), cfg).code, 429);
+});
+
+// ---------------------------------------------------------------- self-learning
+import { fitLogistic, deriveWeights, evaluate, Learner, KEYS as LK } from '../src/learn.js';
+import os from 'node:os';
+
+function synth(n, seed = 1) {
+  // ground truth: only momentum (and a bit of flow) predicts direction; the rest is noise
+  let a = seed;
+  const rnd = () => { a = (a * 1664525 + 1013904223) % 4294967296; return a / 4294967296; };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const f = Object.fromEntries(LK.map((k) => [k, rnd() * 2 - 1]));
+    const z = 3 * f.momentum + 1 * f.flow + (rnd() - 0.5) * 2;
+    out.push({ t: i * 60_000, coin: 'X', f, ret: z > 0 ? 0.002 : -0.002 });
+  }
+  return out;
+}
+
+test('logistic regression recovers the informative signal', () => {
+  const d = synth(2000);
+  const { w } = fitLogistic(d.map((s) => LK.map((k) => s.f[k])), d.map((s) => (s.ret > 0 ? 1 : 0)));
+  const byK = Object.fromEntries(LK.map((k, i) => [k, w[i]]));
+  assert.ok(byK.momentum > byK.flow && byK.flow > Math.abs(byK.funding) && byK.flow > Math.abs(byK.oi));
+});
+
+test('deriveWeights: bounded, step-capped, sums to 1', () => {
+  const prev = { momentum: 0.3, flow: 0.25, funding: 0.1, oi: 0.15, liq: 0.2 };
+  const w = deriveWeights([5, 1, -1, -1, -1], prev, { maxStep: 0.05, maxW: 0.5 });
+  const sum = LK.reduce((a, k) => a + w[k], 0);
+  assert.ok(Math.abs(sum - 1) < 1e-3);
+  for (const k of LK) { assert.ok(w[k] >= 0 && w[k] <= 0.5); assert.ok(Math.abs(w[k] - prev[k]) <= 0.05 + 1e-4, `${k} moved ${w[k] - prev[k]}`); }
+  const capped = deriveWeights([100, 0, 0, 0, 0], { momentum: 0.5, flow: 0.125, funding: 0.125, oi: 0.125, liq: 0.125 }, { maxStep: 1, maxW: 0.5 });
+  assert.ok(capped.momentum <= 0.5 + 1e-4);
+  assert.ok(w.momentum > prev.momentum && w.funding < prev.funding);
+});
+
+test('learner: trains a challenger from data, promotes and rolls back', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-'));
+  const cfg = { ROOT: dir, MODE: 'paper', LEARN: 'shadow', LEARN_MIN_SAMPLES: 300, LEARN_MAX_STEP: 0.05, LEARN_MAX_WEIGHT: 0.5, LEARN_WINDOW_DAYS: 7, LEARN_EVERY_H: 24, LEARN_MIN_TRADES: 50, TAKER_FEE: 0.00045, TIME_STOP_MIN: 30 };
+  const logs = [];
+  const L = new Learner(cfg, (...a) => logs.push(a.join(' ')));
+  const before = { ...L.champion };
+  L.samples = synth(1500, 7);
+  const r = L.train('test');
+  assert.equal(r.ok, true);
+  assert.equal(r.adopted, true, 'momentum-heavy candidate should beat hand weights on validation');
+  assert.ok(L.challenger.momentum > before.momentum);
+  assert.ok(evaluate(L.challenger, L.samples).avgRetPct > evaluate(before, L.samples).avgRetPct);
+  assert.equal(L.promote().ok, true);
+  assert.deepEqual(L.champion, L.history.at(-1).weights);
+  assert.equal(L.rollback().ok, true);
+  assert.deepEqual(L.champion, before);
+  // persisted and reloaded
+  const L2 = new Learner(cfg, () => {});
+  assert.deepEqual(L2.champion, before);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

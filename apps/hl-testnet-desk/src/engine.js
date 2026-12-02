@@ -8,6 +8,7 @@ import { PaperBroker } from './broker/paper.js';
 import { TestnetBroker } from './broker/testnet.js';
 import { ReviewPanel } from './llm.js';
 import { ShadowBook } from './shadow.js';
+import { Learner, KEYS as LEARN_KEYS } from './learn.js';
 import { roundSize } from './hl/format.js';
 
 const HIST = 90;          // signal history points per coin (sparklines)
@@ -26,6 +27,8 @@ export class Engine extends EventEmitter {
     this.dataFile = path.join(cfg.ROOT, 'data', `${cfg.MODE}-state.json`);
     this.saved = this.load();
     this.shadow = new ShadowBook(cfg, this.saved?.shadow);
+    this.learner = new Learner(cfg, (tag, coin, text) => this.log(tag, coin, text));
+    this.entrySignals = {}; // coin -> signal values at entry (stored with the trade)
     this.trades = this.saved?.trades ?? [];
     this.equityCurve = this.saved?.equityCurve ?? [];
     this.dayStart = this.saved?.dayStart ?? null;
@@ -92,6 +95,7 @@ export class Engine extends EventEmitter {
     this.log('SEED', '-', b.note);
     if (this.llm.enabled) this.log('SEED', '-', `LLM review ON · ${this.llm.label} · combine=${this.llm.combine}`);
     else this.log('SEED', '-', 'LLM review OFF (rule-based only)');
+    if (this.learner.enabled) this.log('SEED', '-', `self-learning ${this.learner.mode} · ${this.learner.samples.length} samples · champion weights ${LEARN_KEYS.map((k) => `${k.slice(0, 3)} ${this.learner.champion[k].toFixed(2)}`).join(' ')}`);
     if (this.llm.missing.length) this.log('WARN', '-', 'LLM provider skipped, key missing: ' + this.llm.missing.join(', '));
 
     this.market.on('error', (e) => {
@@ -104,7 +108,7 @@ export class Engine extends EventEmitter {
     }, 4000);
   }
 
-  stop() { clearInterval(this.loop); this.market.stop(); this.save(); }
+  stop() { clearInterval(this.loop); this.market.stop(); this.save(); this.learner.save(true); }
 
   equity() { return this.broker.equity(this.market); }
 
@@ -126,13 +130,16 @@ export class Engine extends EventEmitter {
 
     // 1. signals
     for (const coin of this.market.coins) {
-      const a = computeSignals(this.market.state[coin], cfg);
+      const a = computeSignals(this.market.state[coin], cfg, this.learner.champion);
       this.analysis[coin] = a;
       const h = (this.hist[coin] ||= Object.fromEntries([...SIGNAL_KEYS, 'score'].map((k) => [k, []])));
       for (const k of SIGNAL_KEYS) h[k].push(k === 'vol' ? a.atrPct * 100 : a.signals[k].v);
       h.score.push(a.score);
       for (const k in h) if (h[k].length > HIST) h[k].shift();
     }
+
+    // 1a. self-learning: sample features, virtual duel, scheduled training
+    try { this.learner.onTick(this.market, this.analysis, now); } catch (e) { this.log('WARN', '-', 'learn: ' + e.message); }
 
     // 1b. shadow book (virtual follow-up of every reviewed candidate)
     for (const r of this.shadow.update((c) => this.market.state[c]?.mid)) {
@@ -293,6 +300,7 @@ export class Engine extends EventEmitter {
       return;
     }
     this.log('FILL', order.coin, `filled ${res.size} @ ${fmtPx(res.fillPx)}`);
+    if (r?.signals) this.entrySignals[order.coin] = { score: +r.score.toFixed(4), ...Object.fromEntries(LEARN_KEYS.map((k) => [k, +r.signals[k].v.toFixed(4)])), atrPct: +(r.atrPct * 100).toFixed(4) };
     this.verdict = { coin: order.coin, dir: order.side === 'long' ? 1 : -1, text: `${order.side === 'long' ? 'LONG' : 'SHORT'} ${order.coin} ${order.lev}x`, at: Date.now(), score: r?.score };
   }
 
@@ -312,6 +320,7 @@ export class Engine extends EventEmitter {
   }
 
   recordTrade(t) {
+    if (this.entrySignals[t.coin]) { t.signals = this.entrySignals[t.coin]; delete this.entrySignals[t.coin]; }
     this.trades.push(t);
     this.cooldown[t.coin] = Date.now() + this.cfg.COOLDOWN_SEC * 1000;
     const tag = t.reason === 'take profit' ? 'TAKE' : t.reason === 'stop' || t.reason === 'LIQUIDATED' ? 'STOP' : 'CLOSE';
@@ -454,6 +463,7 @@ export class Engine extends EventEmitter {
         shadow: this.shadow.summary(),
       },
       health: { lastOk: this.market.lastOk, errors: this.market.errors },
+      learn: this.learner.enabled ? this.learner.summary() : { mode: 'off' },
     };
   }
 }

@@ -59,6 +59,12 @@ export const TOOLS = [
     run: () => call('GET', '/api/llm'),
   },
   {
+    name: 'learn_status',
+    description: 'Self-learning status: champion (live) vs challenger signal weights, virtual duel results, last training/validation, history.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: () => call('GET', '/api/learn'),
+  },
+  {
     name: 'pause_trading',
     description: 'Stop opening NEW positions. Open positions keep their stops / take-profits.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },

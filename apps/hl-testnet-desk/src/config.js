@@ -72,6 +72,17 @@ export const config = {
   MAX_ATR_PCT: num('MAX_ATR_PCT', 0.02),
   ORDER_SLIPPAGE: num('ORDER_SLIPPAGE', 0.01),
 
+  // self-learning (champion / challenger)
+  LEARN: str('LEARN', 'shadow').toLowerCase(),          // off | shadow (human promotes) | auto
+  LEARN_SAMPLE_SEC: num('LEARN_SAMPLE_SEC', 120),
+  LEARN_HORIZON_MIN: num('LEARN_HORIZON_MIN', 15),
+  LEARN_WINDOW_DAYS: num('LEARN_WINDOW_DAYS', 7),
+  LEARN_EVERY_H: num('LEARN_EVERY_H', 24),
+  LEARN_MIN_SAMPLES: num('LEARN_MIN_SAMPLES', 500),
+  LEARN_MIN_TRADES: num('LEARN_MIN_TRADES', 50),
+  LEARN_MAX_STEP: num('LEARN_MAX_STEP', 0.05),
+  LEARN_MAX_WEIGHT: num('LEARN_MAX_WEIGHT', 0.5),
+
   // optional LLM review layer
   LLM_ENABLED: str('LLM_ENABLED', 'auto'),      // auto | 0
   LLM_PROVIDERS: str('LLM_PROVIDERS', 'auto').toLowerCase(), // auto | claude | grok | claude,grok
@@ -99,6 +110,8 @@ if (!/^(all|any|majority|primary:(claude|grok))$/.test(config.LLM_COMBINE)) {
 if (config.DASHBOARD_TOKEN && config.DASHBOARD_TOKEN.length < 12) {
   throw new Error('DASHBOARD_TOKEN must be at least 12 characters (or leave it empty to auto-generate one).');
 }
+
+if (!['off', 'shadow', 'auto'].includes(config.LEARN)) throw new Error('LEARN must be off | shadow | auto');
 
 if (leverage > LEVERAGE_HARD_CAP) {
   console.warn(`[config] LEVERAGE=${leverage} capped to ${LEVERAGE_HARD_CAP}`);

@@ -119,7 +119,7 @@ export function volSignal(atrPct, cfg) {
   return { v: 0, atrPct, ok, note: atrPct < cfg.MIN_ATR_PCT ? 'too quiet' : atrPct > cfg.MAX_ATR_PCT ? 'too wild' : 'tradable' };
 }
 
-export function computeSignals(st, cfg) {
+export function computeSignals(st, cfg, weights = WEIGHTS) {
   const c5 = aggregate(st.candles, 5);
   const atr5 = atr(c5, 14);
   const atrPct = st.mid > 0 ? atr5 / st.mid : 0;
@@ -132,7 +132,7 @@ export function computeSignals(st, cfg) {
     vol: volSignal(atrPct, cfg),
   };
   let score = 0;
-  for (const k of Object.keys(WEIGHTS)) score += WEIGHTS[k] * s[k].v;
+  for (const k of Object.keys(WEIGHTS)) score += (weights[k] ?? 0) * s[k].v;
   score = clamp(score);
   const pUp = 1 / (1 + Math.exp(-3 * score));
   // warm-up: need book, a few OI samples (~90s) and enough candles before trading

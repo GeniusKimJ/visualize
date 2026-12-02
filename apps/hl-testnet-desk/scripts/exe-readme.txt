@@ -29,6 +29,13 @@ HL Desk — Hyperliquid 테스트넷 자동매매 데스크 (실행 파일 버�
 - 기본은 조회 전용입니다. 휴대폰에서 일시정지/청산/킬스위치까지 하려면 REMOTE_CONTROL=1.
 - 토큰(DASHBOARD_TOKEN)은 비밀번호입니다. 남에게 보여주지 마세요.
 
+[자기 학습]
+- 기본 LEARN=shadow: 봇이 데이터를 모아 하루 1번 새 가중치(도전자)를 학습하고,
+  현재 가중치(챔피언)와 가상으로 대결시킵니다. 처음 2~3일은 데이터 수집만 합니다.
+- 도전자가 이기면 대시보드 LEARN 탭에 표시됩니다. PROMOTE 를 눌러야 실제 매매에 반영됩니다.
+- 마음에 안 들면 ROLLBACK 으로 이전 가중치로 되돌립니다.
+- LEARN=auto 로 하면 이긴 도전자가 자동으로 적용됩니다(권장하지 않음).
+
 [테스트넷 실주문]
 - .env 에서 MODE=testnet, HL_ACCOUNT_ADDRESS, HL_API_PRIVATE_KEY 를 채웁니다.
   (app.hyperliquid-testnet.xyz 의 API 메뉴에서 만든 API 지갑 키 — 출금 권한 없음)
