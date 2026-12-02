@@ -6,7 +6,8 @@ import { Market } from './market.js';
 import { computeSignals, SIGNAL_KEYS, SIGNAL_LABELS } from './signals.js';
 import { PaperBroker } from './broker/paper.js';
 import { TestnetBroker } from './broker/testnet.js';
-import { LlmReviewer } from './llm.js';
+import { ReviewPanel } from './llm.js';
+import { ShadowBook } from './shadow.js';
 import { roundSize } from './hl/format.js';
 
 const HIST = 90;          // signal history points per coin (sparklines)
@@ -21,9 +22,10 @@ export class Engine extends EventEmitter {
     super();
     this.cfg = cfg;
     this.market = new Market(cfg.DATA_NET, cfg.COINS);
-    this.llm = new LlmReviewer(cfg);
+    this.llm = new ReviewPanel(cfg);
     this.dataFile = path.join(cfg.ROOT, 'data', `${cfg.MODE}-state.json`);
     this.saved = this.load();
+    this.shadow = new ShadowBook(cfg, this.saved?.shadow);
     this.trades = this.saved?.trades ?? [];
     this.equityCurve = this.saved?.equityCurve ?? [];
     this.dayStart = this.saved?.dayStart ?? null;
@@ -56,6 +58,7 @@ export class Engine extends EventEmitter {
         trades: this.trades.slice(-2000),
         equityCurve: this.equityCurve.slice(-EQUITY_MAX),
         dayStart: this.dayStart,
+        shadow: this.shadow.serialize(),
       }));
     } catch (e) { console.error('[engine] save failed', e.message); }
   }
@@ -87,8 +90,9 @@ export class Engine extends EventEmitter {
       : new PaperBroker(cfg, this.saved?.broker);
     const b = await this.broker.init(this.saved?.broker);
     this.log('SEED', '-', b.note);
-    if (this.llm.enabled) this.log('SEED', '-', `LLM review ON (${this.llm.model}, effort ${cfg.LLM_EFFORT})`);
+    if (this.llm.enabled) this.log('SEED', '-', `LLM review ON · ${this.llm.label} · combine=${this.llm.combine}`);
     else this.log('SEED', '-', 'LLM review OFF (rule-based only)');
+    if (this.llm.missing.length) this.log('WARN', '-', 'LLM provider skipped, key missing: ' + this.llm.missing.join(', '));
 
     this.market.on('error', (e) => {
       if (this.market.errors % 10 === 1) this.log('WARN', '-', 'market data: ' + e.message);
@@ -130,6 +134,13 @@ export class Engine extends EventEmitter {
       for (const k in h) if (h[k].length > HIST) h[k].shift();
     }
 
+    // 1b. shadow book (virtual follow-up of every reviewed candidate)
+    for (const r of this.shadow.update((c) => this.market.state[c]?.mid)) {
+      const vs = Object.entries(r.votes).filter(([n]) => n !== 'combined').map(([n, d]) => `${n}:${d === 'approve' ? '✓' : '✗'}`).join(' ');
+      this.log('SHDW', r.coin, `${r.side} ${r.how} ${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(2)}% · ${vs}`);
+      this.shadowDirty = true;
+    }
+
     // 2. broker housekeeping (fills, stops, funding)
     const closed = await this.broker.onTick(this.market);
     for (const t of closed) this.recordTrade(t);
@@ -145,7 +156,7 @@ export class Engine extends EventEmitter {
     if (!last || now - last.t > 30_000) {
       this.equityCurve.push({ t: now, v: eq });
       if (this.equityCurve.length > EQUITY_MAX) this.equityCurve.shift();
-      if (this.equityCurve.length % 10 === 0) this.save();
+      if (this.equityCurve.length % 10 === 0 || this.shadowDirty) { this.save(); this.shadowDirty = false; }
     }
     const ddPct = this.dayStart.equity > 0 ? ((this.dayStart.equity - eq) / this.dayStart.equity) * 100 : 0;
     if (!this.halted && ddPct >= cfg.DAILY_LOSS_LIMIT_PCT) {
@@ -191,7 +202,7 @@ export class Engine extends EventEmitter {
       }
       if (!r.ready) { this.maybeSkip(r.coin, 'warming up (collecting book / OI / trades)'); continue; }
       if (!r.volOk) { this.maybeSkip(r.coin, `volatility ${r.signals.vol.note} (ATR ${(r.atrPct * 100).toFixed(2)}%)`); continue; }
-      if ((this.cooldown[r.coin] || 0) > now) { this.maybeSkip(r.coin, 'cooldown after exit'); continue; }
+      if ((this.cooldown[r.coin] || 0) > now) { this.maybeSkip(r.coin, 'cooldown (recent exit or veto)'); continue; }
       this.log('RANK', r.coin, `score ${r.score >= 0 ? '+' : ''}${r.score.toFixed(2)} · p(up) ${r.pUp.toFixed(2)} · ${r.signals.momentum.note}, ${r.signals.flow.note}`);
       await this.propose(r);
       break;
@@ -244,22 +255,27 @@ export class Engine extends EventEmitter {
       last20Closes1m: st.candles.slice(-20).map((c) => +fmtPx(c.c)),
       recentTrades: this.trades.slice(-5).map((t) => ({ coin: t.coin, side: t.side, pnl: +t.pnl.toFixed(2), reason: t.reason })),
     };
-    this.log('ASK', r.coin, `${this.llm.model} reviewing ${order.side.toUpperCase()} ${order.lev}x…`);
+    this.log('ASK', r.coin, `${this.llm.reviewers.map((x) => x.name).join(' + ')} reviewing ${order.side.toUpperCase()} ${order.lev}x…`);
     this.llm.review(candidate).then(async (v) => {
       this.pending = null;
+      for (const x of v.votes) {
+        this.log('VOTE', r.coin, `${x.name} ${x.decision === 'approve' ? '✓' : '✗'}${x.failed ? ' (failed)' : ` ${x.confidence.toFixed(2)}`} · ${x.reason} (${(x.latencyMs / 1000).toFixed(1)}s)`);
+      }
+      this.shadow.add({ coin: r.coin, side: order.side, entry: order.refPx, sl: order.sl, tp: order.tp, votes: v.votes, final: v.decision });
+      const tally = `${v.votes.filter((x) => x.decision === 'approve').length}/${v.votes.length} approve · rule ${v.rule}`;
       if (v.decision !== 'approve') {
-        this.log('VETO', r.coin, `${v.reason} (${(v.latencyMs / 1000).toFixed(1)}s)`);
+        this.log('VETO', r.coin, tally);
         this.cooldown[r.coin] = Date.now() + 60_000;
         return;
       }
       // re-check: the signal must still be there after the review latency
       const fresh = this.analysis[r.coin];
       if (!fresh || Math.sign(fresh.score) !== Math.sign(r.score) || Math.abs(fresh.score) < this.cfg.ENTRY_THRESHOLD * 0.8) {
-        this.log('SKIP', r.coin, `approved but signal faded during review (${v.reason})`);
+        this.log('SKIP', r.coin, `approved (${tally}) but signal faded during review`);
         return;
       }
       if (this.paused || this.halted) return;
-      this.log('OK', r.coin, `${v.reason} (${(v.latencyMs / 1000).toFixed(1)}s)`);
+      this.log('OK', r.coin, tally);
       await this.withLock(() => this.enter(this.buildOrder({ ...r, ...fresh, coin: r.coin }), fresh));
     });
   }
@@ -395,7 +411,19 @@ export class Engine extends EventEmitter {
         marks: this.trades.filter((t) => t.coin === chart).slice(-20).map((t) => ({ t: t.openedAt, px: t.entry, side: t.side, kind: 'entry' }))
           .concat(this.trades.filter((t) => t.coin === chart).slice(-20).map((t) => ({ t: t.closedAt, px: t.exit, side: t.side, kind: 'exit', pnl: t.pnl }))),
       } : null,
-      llm: { enabled: this.llm.enabled, model: this.llm.model, last: this.llm.last, pending: this.pending },
+      llm: {
+        enabled: this.llm.enabled,
+        model: this.llm.label,
+        combine: this.llm.combine,
+        missing: this.llm.missing,
+        pending: this.pending,
+        last: this.llm.last,
+        reviewers: this.llm.reviewers.map((x) => {
+          const st = this.llm.stats[x.name];
+          return { name: x.name, model: x.model, calls: st.calls, failed: st.failed, avgLatencyMs: st.calls ? st.latencySum / st.calls : null, last: st.last };
+        }),
+        shadow: this.shadow.summary(),
+      },
       health: { lastOk: this.market.lastOk, errors: this.market.errors },
     };
   }

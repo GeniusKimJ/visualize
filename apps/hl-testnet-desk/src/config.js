@@ -67,10 +67,15 @@ export const config = {
   ORDER_SLIPPAGE: num('ORDER_SLIPPAGE', 0.01),
 
   // optional LLM review layer
+  LLM_ENABLED: str('LLM_ENABLED', 'auto'),      // auto | 0
+  LLM_PROVIDERS: str('LLM_PROVIDERS', 'auto').toLowerCase(), // auto | claude | grok | claude,grok
+  LLM_COMBINE: str('LLM_COMBINE', 'all').toLowerCase(),      // all | any | majority | primary:claude | primary:grok
   ANTHROPIC_API_KEY: str('ANTHROPIC_API_KEY', ''),
-  LLM_ENABLED: str('LLM_ENABLED', 'auto'),      // auto | 1 | 0
-  LLM_MODEL: str('LLM_MODEL', 'claude-fable-5-2'),
+  CLAUDE_MODEL: str('CLAUDE_MODEL', str('LLM_MODEL', 'claude-fable-5-2')),
   LLM_EFFORT: str('LLM_EFFORT', 'low'),
+  XAI_API_KEY: str('XAI_API_KEY', ''),
+  XAI_MODEL: str('XAI_MODEL', 'grok-4.7'),
+  XAI_BASE_URL: str('XAI_BASE_URL', 'https://api.x.ai/v1'),
   LLM_FAIL_POLICY: str('LLM_FAIL_POLICY', 'veto'), // veto | approve  (what to do if the API call fails)
 };
 
@@ -79,6 +84,10 @@ if (MODE === 'testnet' && !/^0x[0-9a-fA-F]{64}$/.test(config.HL_API_PRIVATE_KEY)
 }
 if (MODE === 'testnet' && config.HL_ACCOUNT_ADDRESS && !/^0x[0-9a-fA-F]{40}$/.test(config.HL_ACCOUNT_ADDRESS)) {
   throw new Error('HL_ACCOUNT_ADDRESS must be a 0x-prefixed 40-hex-char address.');
+}
+
+if (!/^(all|any|majority|primary:(claude|grok))$/.test(config.LLM_COMBINE)) {
+  throw new Error('LLM_COMBINE must be all | any | majority | primary:claude | primary:grok');
 }
 
 if (leverage > LEVERAGE_HARD_CAP) {

@@ -85,3 +85,63 @@ test('paper broker: fees, take profit and stop', async () => {
   assert.equal(c2[0].reason, 'stop');
   assert.ok(c2[0].pnl < -50);
 });
+
+// ---------------------------------------------------------------- LLM panel
+import http from 'node:http';
+import { combineVotes, extractJson, GrokReviewer } from '../src/llm.js';
+import { ShadowBook } from '../src/shadow.js';
+
+test('combineVotes rules', () => {
+  const v = (name, decision) => ({ name, decision });
+  const both = [v('claude', 'approve'), v('grok', 'veto')];
+  assert.equal(combineVotes(both, 'all').decision, 'veto');
+  assert.equal(combineVotes(both, 'any').decision, 'approve');
+  assert.equal(combineVotes(both, 'majority').decision, 'veto');
+  assert.equal(combineVotes(both, 'primary:claude').decision, 'approve');
+  assert.equal(combineVotes(both, 'primary:grok').decision, 'veto');
+  assert.equal(combineVotes([v('claude', 'approve'), v('grok', 'approve')], 'all').decision, 'approve');
+});
+
+test('extractJson tolerates surrounding text', () => {
+  assert.deepEqual(extractJson('{"a":1}'), { a: 1 });
+  assert.deepEqual(extractJson('sure:\n```json\n{"a":2}\n```'), { a: 2 });
+  assert.throws(() => extractJson('nope'));
+});
+
+test('shadow book scores approvals vs vetoes', () => {
+  const sb = new ShadowBook({ TAKER_FEE: 0, TIME_STOP_MIN: 30 });
+  const votes = [{ name: 'claude', decision: 'approve' }, { name: 'grok', decision: 'veto' }];
+  sb.add({ coin: 'X', side: 'long', entry: 100, sl: 99, tp: 102, votes, final: 'veto' });
+  assert.equal(sb.update(() => 101).length, 0);
+  const r = sb.update(() => 102.5);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].how, 'take profit');
+  const s = sb.summary().reviewers;
+  assert.equal(s.claude.approve.n, 1);
+  assert.ok(Math.abs(s.claude.approve.avgPct - 2) < 1e-9);
+  assert.equal(s.grok.veto.n, 1);
+  assert.equal(s.combined.veto.n, 1);
+});
+
+test('grok reviewer: falls back to json_object when schema form is rejected', async () => {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+      const body = JSON.parse(b);
+      seen.push(body.response_format.type);
+      assert.equal(req.headers.authorization, 'Bearer k');
+      if (body.response_format.type === 'json_schema') { res.writeHead(400); return res.end('{"error":"unsupported"}'); }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ model: 'grok-test', choices: [{ message: { content: '{"decision":"approve","confidence":0.8,"reason":"clean sweep"}' } }] }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const g = new GrokReviewer({ XAI_MODEL: 'grok-test', XAI_API_KEY: 'k', XAI_BASE_URL: `http://127.0.0.1:${srv.address().port}/v1` });
+  const out = await g.review({ coin: 'BTC' });
+  srv.close();
+  assert.deepEqual(seen, ['json_schema', 'json_object']);
+  assert.equal(out.decision, 'approve');
+  assert.equal(out.model, 'grok-test');
+  const out2 = await new GrokReviewer({ XAI_MODEL: 'm', XAI_API_KEY: 'k', XAI_BASE_URL: 'http://127.0.0.1:1/v1' }).review({});
+  assert.match(out2.error, /connection error/);
+});

@@ -96,16 +96,30 @@ Node.js 설치 없이 `HL-Desk.exe` 하나로 실행할 수 있습니다(Node �
 | 일일 손실 한도 | −5% 도달 시 전량 청산하고 그날(UTC) 진입 중지 |
 | 대시보드 버튼 | PAUSE / RESUME / KILL SWITCH(전량 청산 + 진입 중지), 포지션별 CLOSE |
 
-## 선택: LLM 판정 (영상의 "Fable verdict")
+## 선택: LLM 판정 — Claude와 Grok 병행
 
-`.env`에 `ANTHROPIC_API_KEY`를 넣으면 규칙 엔진이 고른 진입 후보를 `LLM_MODEL`(기본 `claude-fable-5-2`)이 **승인 또는 거부만** 합니다.
+규칙 엔진이 고른 진입 후보를 **Claude와 Grok이 동시에(병렬로)** 검토해 승인 또는 거부 표를 던집니다.
+사이즈, 손절, 익절은 바꾸지 않습니다. LLM이 스스로 거래를 만들지도 않습니다.
 
-- 사이즈, 손절, 익절은 바꾸지 않습니다. LLM이 스스로 거래를 만들지도 않습니다.
-- 응답은 JSON 스키마(structured output)로 받습니다. 판정 사유는 로그에 `OK`/`VETO`로 표시됩니다.
-- 판정에는 수 초가 걸립니다. 승인 후에도 신호가 유지되는지 다시 확인한 다음 진입합니다.
-- API 오류 시 기본 정책은 거부(`LLM_FAIL_POLICY=veto`)입니다.
-- 거부 응답(refusal)에 대비해 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다.
-- 비용은 진입 후보마다 1회 호출입니다. 판정 횟수가 많으면 `ENTRY_THRESHOLD`를 높이세요.
+```
+ANTHROPIC_API_KEY=...      # Claude (기본 모델 claude-fable-5-2)
+XAI_API_KEY=...            # Grok  (기본 모델 grok-4.7 — xAI 콘솔에서 현재 모델 ID 확인)
+LLM_COMBINE=all            # 표를 합치는 방식
+```
+
+| LLM_COMBINE | 진입 조건 |
+|---|---|
+| `all` (기본) | 모든 모델이 승인해야 진입. 가장 보수적 |
+| `any` | 하나라도 승인하면 진입 |
+| `majority` | 과반이 승인하면 진입 |
+| `primary:claude` / `primary:grok` | 지정한 모델만 결정. 나머지는 **섀도 투표**(기록만 함) |
+
+- 키가 있는 모델만 자동으로 참여합니다(`LLM_PROVIDERS=auto`). 키가 하나만 있으면 그 모델 하나로 동작합니다.
+- **섀도 추적**: 검토한 모든 후보를 승인 여부와 상관없이 같은 손절, 익절, 타임스톱으로 가상 추적합니다.
+  대시보드 **LLM 탭**에 모델별로 "승인한 후보의 평균 결과"와 "거부한 후보의 평균 결과"가 표시됩니다.
+  그 차이(**EDGE**)가 플러스면 그 모델이 손실 거래를 잘 걸러내고 있다는 뜻입니다.
+- API 오류가 나면 그 모델은 거부로 처리합니다(`LLM_FAIL_POLICY=veto`). Claude 쪽은 거부 응답(refusal)에 대비해 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다.
+- 비용은 진입 후보마다 모델 수만큼 호출됩니다. 판정 횟수가 많으면 `ENTRY_THRESHOLD`를 높이세요.
 
 ## 파일 구조
 
@@ -118,7 +132,8 @@ src/
   engine.js          신호 → 랭킹 → (LLM) → 리스크 → 브로커, 로그와 상태 스냅샷
   market.js          REST 폴링 (분당 가중치 약 800, 한도 1200 이내)
   signals.js         6개 신호와 지표
-  llm.js             선택형 Claude 승인/거부
+  llm.js             Claude / Grok 병렬 승인·거부 + 투표 합산
+  shadow.js          모든 검토 후보의 가상 추적 (모델별 판정 성적)
   broker/paper.js    모의 체결
   broker/testnet.js  테스트넷 실주문 + 동기화
   hl/signing.js      EIP-712 + msgpack L1 서명 (메인넷 서명 차단)
