@@ -145,3 +145,31 @@ test('grok reviewer: falls back to json_object when schema form is rejected', as
   const out2 = await new GrokReviewer({ XAI_MODEL: 'm', XAI_API_KEY: 'k', XAI_BASE_URL: 'http://127.0.0.1:1/v1' }).review({});
   assert.match(out2.error, /connection error/);
 });
+
+// ---------------------------------------------------------------- MCP bridge
+test('mcp: initialize, tools/list, tools/call against a fake desk', async () => {
+  const desk = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url === '/api/summary') return res.end(JSON.stringify({ mode: 'paper', wallet: { equity: 1000 } }));
+    if (req.url.startsWith('/api/params')) { let b = ''; req.on('data', (c) => (b += c)); return req.on('end', () => res.end(JSON.stringify({ ok: true, applied: JSON.parse(b) }))); }
+    res.end('{}');
+  });
+  await new Promise((r) => desk.listen(0, '127.0.0.1', r));
+  process.env.HL_DESK_URL = `http://127.0.0.1:${desk.address().port}`;
+  const { handle } = await import('../src/mcp.js?' + Date.now());
+  const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+  assert.equal(init.result.serverInfo.name, 'hl-desk');
+  assert.equal(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+  const list = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert.ok(list.result.tools.some((t) => t.name === 'kill_switch'));
+  const st = await handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_status', arguments: {} } });
+  assert.equal(JSON.parse(st.result.content[0].text).mode, 'paper');
+  const sp = await handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'set_params', arguments: { entry_threshold: 0.3 } } });
+  assert.equal(JSON.parse(sp.result.content[0].text).applied.entry_threshold, 0.3);
+  const k = await handle({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'kill_switch', arguments: { confirm: false } } });
+  assert.equal(k.result.isError, true);
+  desk.close();
+  process.env.HL_DESK_URL = 'http://127.0.0.1:1';
+  const down = await handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_status', arguments: {} } });
+  assert.match(down.result.content[0].text, /not reachable/);
+});

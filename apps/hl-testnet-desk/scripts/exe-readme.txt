@@ -26,6 +26,17 @@ HL Desk — Hyperliquid 테스트넷 자동매매 데스크 (실행 파일 버�
   (app.hyperliquid-testnet.xyz 의 API 메뉴에서 만든 API 지갑 키 — 출금 권한 없음)
 - .env 에는 개인키가 들어가므로 다른 사람에게 공유하지 마세요.
 
+[AI 채팅 앱에서 명령하기 (MCP)]
+- HL-Desk.exe 를 먼저 실행해 둔 상태에서, MCP 를 지원하는 AI 앱에 아래처럼 등록합니다.
+  (앱 설정의 "MCP 서버 추가" / "도구(Tools)" / "커넥터" 메뉴)
+    명령(command):  HL-Desk.exe 의 전체 경로   예) C:\HL-Desk\HL-Desk.exe
+    인자(args):     --mcp
+  JSON 으로 넣는 앱이라면:
+    { "mcpServers": { "hl-desk": { "command": "C:\\HL-Desk\\HL-Desk.exe", "args": ["--mcp"] } } }
+- 등록 후 채팅에서: "HL 데스크 상태 알려줘", "일시정지해", "진입 기준 0.3 으로", "BTC 포지션 닫아",
+  "최근 거래 10개", "Claude랑 Grok 판정 성적 보여줘", "킬스위치 실행"(확인 후 실행) 등.
+- 바꾼 설정(진입 기준 등)은 exe 를 재시작하면 .env 값으로 돌아갑니다.
+
 [주의]
 - 수익을 보장하지 않습니다. 화면의 P(UP)/EDGE 는 보정되지 않은 휴리스틱 점수입니다.
 - 메인넷(실제 돈) 주문 기능은 없습니다.

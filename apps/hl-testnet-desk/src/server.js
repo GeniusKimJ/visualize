@@ -29,6 +29,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, engine.snapshot());
+    if (req.method === 'GET' && url.pathname === '/api/summary') return json(res, 200, engine.summary());
+    if (req.method === 'GET' && url.pathname === '/api/trades') {
+      const n = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 20));
+      return json(res, 200, engine.trades.slice(-n));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/llm') return json(res, 200, engine.snapshot().llm);
 
     // control endpoints: POST only, same-origin (blocks cross-site form posts)
     if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
@@ -39,8 +45,16 @@ const server = http.createServer(async (req, res) => {
         case '/api/resume': engine.resume(); return json(res, 200, { ok: true });
         case '/api/kill': await engine.kill(); return json(res, 200, { ok: true });
         case '/api/chart': engine.setChart(String(url.searchParams.get('coin') || '').toUpperCase()); return json(res, 200, { ok: true });
+        case '/api/params': {
+          let body = '';
+          for await (const chunk of req) { body += chunk; if (body.length > 10_000) break; }
+          let p = {};
+          try { p = JSON.parse(body || '{}'); } catch { return json(res, 400, { error: 'invalid JSON' }); }
+          return json(res, 200, { ok: true, applied: engine.setParams(p, url.searchParams.get('source') || 'api') });
+        }
         case '/api/close': {
           const coin = String(url.searchParams.get('coin') || '').toUpperCase();
+          if (!engine.broker.positions(engine.market).some((p) => p.coin === coin)) return json(res, 404, { error: `no open position for ${coin}` });
           await engine.withLock(() => engine.closePosition(coin, 'manual close'));
           return json(res, 200, { ok: true });
         }

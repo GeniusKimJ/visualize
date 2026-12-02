@@ -352,6 +352,35 @@ export class Engine extends EventEmitter {
   }
   setChart(coin) { if (this.market.assets[coin]) this.chartCoin = coin; }
 
+  /** Runtime-tunable parameters (bounded). Returns the applied values. */
+  setParams(p, source = 'api') {
+    const cfg = this.cfg;
+    const applied = {};
+    const bound = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v)));
+    if (p.entry_threshold != null && Number.isFinite(+p.entry_threshold)) applied.ENTRY_THRESHOLD = cfg.ENTRY_THRESHOLD = bound(p.entry_threshold, 0.1, 0.9);
+    if (p.max_positions != null && Number.isFinite(+p.max_positions)) applied.MAX_POSITIONS = cfg.MAX_POSITIONS = Math.round(bound(p.max_positions, 0, 5));
+    if (p.leverage != null && Number.isFinite(+p.leverage)) applied.LEVERAGE = cfg.LEVERAGE = Math.round(bound(p.leverage, 1, cfg.LEVERAGE_HARD_CAP));
+    if (Object.keys(applied).length) this.log('SEED', '-', `params changed via ${source}: ${JSON.stringify(applied)} (until restart)`);
+    return applied;
+  }
+
+  /** Compact state for chat / MCP clients. */
+  summary() {
+    const s = this.snapshot();
+    const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
+    return {
+      mode: s.mode, data: s.dataNet, paused: s.paused, halted: s.halted, haltReason: s.haltReason || null,
+      wallet: { equity: r2(s.wallet.equity), todayPnl: r2(s.wallet.today), allTimePnl: r2(s.wallet.allTime) },
+      today: { longs: s.stats.longs.n, shorts: s.stats.shorts.n, pnl: r2(s.stats.longs.pnl + s.stats.shorts.pnl) },
+      params: { entry_threshold: this.cfg.ENTRY_THRESHOLD, max_positions: this.cfg.MAX_POSITIONS, leverage: this.cfg.LEVERAGE },
+      verdict: s.verdict.text,
+      positions: s.positions.map((p) => ({ coin: p.coin, side: p.side, lev: p.lev, entry: p.entry, mark: p.mark, upnl: r2(p.upnl), sl: p.sl, tp: p.tp })),
+      scores: s.coins.map((c) => ({ coin: c.coin, score: r2(c.score), px: c.px })).sort((a, b) => Math.abs(b.score) - Math.abs(a.score)),
+      llm: s.llm.enabled ? { reviewers: s.llm.model, combine: s.llm.combine } : 'off',
+      lastLog: s.log.slice(-12).map((l) => `${new Date(l.t).toISOString().slice(11, 19)} ${l.tag} ${l.coin} ${l.text}${l.pnl != null ? ` ${l.pnl >= 0 ? '+' : ''}${l.pnl.toFixed(2)}` : ''}`),
+    };
+  }
+
   // ---- snapshot for the dashboard ---------------------------------------
   snapshot() {
     const cfg = this.cfg;

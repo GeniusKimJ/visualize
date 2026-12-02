@@ -121,12 +121,33 @@ LLM_COMBINE=all            # 표를 합치는 방식
 - API 오류가 나면 그 모델은 거부로 처리합니다(`LLM_FAIL_POLICY=veto`). Claude 쪽은 거부 응답(refusal)에 대비해 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다.
 - 비용은 진입 후보마다 모델 수만큼 호출됩니다. 판정 횟수가 많으면 `ENTRY_THRESHOLD`를 높이세요.
 
+## AI 채팅 앱에서 명령하기 (MCP)
+
+HL Desk를 **MCP 서버**로 노출합니다. MCP를 지원하는 AI 앱(에이전트 앱, Claude Desktop 등)의 채팅창에서 봇을 조회하고 제어할 수 있습니다.
+봇(`HL-Desk.exe` 또는 `npm start`)은 따로 실행 중이어야 합니다. MCP 모드는 실행 중인 봇의 로컬 API(127.0.0.1)로 명령을 전달하는 다리 역할만 합니다.
+
+```json
+{ "mcpServers": { "hl-desk": { "command": "C:\\HL-Desk\\HL-Desk.exe", "args": ["--mcp"] } } }
+```
+소스에서 실행한다면 `"command": "node", "args": ["<경로>/src/main.js", "--mcp"]` 형태입니다.
+
+| 도구 | 기능 |
+|---|---|
+| `get_status` | 모드, 자산, 손익, 포지션, 파라미터, 코인별 점수, 최근 로그 |
+| `recent_trades` | 최근 청산 거래 |
+| `llm_review_stats` | Claude / Grok 판정 통계와 섀도 결과(EDGE) |
+| `pause_trading` / `resume_trading` | 신규 진입 중지 / 재개 |
+| `close_position` | 특정 코인 포지션 청산 |
+| `kill_switch` | 전량 청산 + 진입 중지 (`confirm: true` 필요) |
+| `set_params` | 진입 기준(0.1–0.9), 최대 포지션(0–5), 레버리지(1–10) 변경. 재시작 전까지 유지 |
+
 ## 파일 구조
 
 ```
 src/
   config.js          환경변수 (.env)
-  main.js            진입점 (오류 시 창 유지)
+  main.js            진입점 (오류 시 창 유지, --mcp 모드 분기)
+  mcp.js             MCP stdio 서버 → 로컬 HTTP API 브리지
   runtime.js         소스 실행과 exe 실행 경로 처리, 내장 자산
   server.js          HTTP + SSE + 제어 API (기본 127.0.0.1 바인딩)
   engine.js          신호 → 랭킹 → (LLM) → 리스크 → 브로커, 로그와 상태 스냅샷
