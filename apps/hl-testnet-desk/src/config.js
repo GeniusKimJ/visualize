@@ -1,0 +1,79 @@
+// Runtime configuration (env vars / .env file).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const envFile = path.join(ROOT, '.env');
+if (fs.existsSync(envFile)) {
+  try { process.loadEnvFile(envFile); } catch (e) { console.warn('[config] .env load failed:', e.message); }
+}
+
+const env = process.env;
+const num = (k, d) => (env[k] !== undefined && env[k] !== '' ? Number(env[k]) : d);
+const str = (k, d) => (env[k] !== undefined && env[k] !== '' ? env[k] : d);
+
+const LEVERAGE_HARD_CAP = 10;
+
+const MODE = str('MODE', 'paper').toLowerCase();
+if (!['paper', 'testnet'].includes(MODE)) {
+  throw new Error(`MODE must be "paper" or "testnet" (got "${MODE}"). Mainnet trading is not supported.`);
+}
+
+// Live testnet orders must be priced off the testnet book.
+const DATA_NET = MODE === 'testnet' ? 'testnet' : str('DATA_NET', 'mainnet').toLowerCase();
+
+const leverage = num('LEVERAGE', 3);
+
+export const config = {
+  ROOT,
+  MODE,
+  DATA_NET,
+  HOST: str('HOST', '127.0.0.1'),
+  PORT: num('PORT', 8787),
+
+  COINS: str('COINS', 'BTC,ETH,SOL,BNB,DOGE,HYPE,LTC,NEAR,UNI').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
+
+  // account (testnet mode only)
+  HL_ACCOUNT_ADDRESS: str('HL_ACCOUNT_ADDRESS', ''),
+  HL_API_PRIVATE_KEY: str('HL_API_PRIVATE_KEY', ''),
+
+  // paper
+  PAPER_START_EQUITY: num('PAPER_START_EQUITY', 1000),
+  PAPER_SLIPPAGE: num('PAPER_SLIPPAGE', 0.0005),
+  TAKER_FEE: num('TAKER_FEE', 0.00045),
+
+  // risk
+  LEVERAGE: Math.min(Math.max(1, Math.floor(leverage)), LEVERAGE_HARD_CAP),
+  LEVERAGE_HARD_CAP,
+  ALLOC_PCT: num('ALLOC_PCT', 0.2),            // margin per trade as fraction of equity
+  MAX_POSITIONS: num('MAX_POSITIONS', 2),
+  ENTRY_THRESHOLD: num('ENTRY_THRESHOLD', 0.35),
+  SL_ATR: num('SL_ATR', 1.2),                   // stop distance in 5m-ATR units
+  TP_ATR: num('TP_ATR', 2.0),
+  MIN_STOP_PCT: num('MIN_STOP_PCT', 0.0025),
+  TIME_STOP_MIN: num('TIME_STOP_MIN', 30),
+  COOLDOWN_SEC: num('COOLDOWN_SEC', 180),
+  DAILY_LOSS_LIMIT_PCT: num('DAILY_LOSS_LIMIT_PCT', 5),
+  MIN_ATR_PCT: num('MIN_ATR_PCT', 0.0008),      // 5m ATR as fraction of price
+  MAX_ATR_PCT: num('MAX_ATR_PCT', 0.02),
+  ORDER_SLIPPAGE: num('ORDER_SLIPPAGE', 0.01),
+
+  // optional LLM review layer
+  ANTHROPIC_API_KEY: str('ANTHROPIC_API_KEY', ''),
+  LLM_ENABLED: str('LLM_ENABLED', 'auto'),      // auto | 1 | 0
+  LLM_MODEL: str('LLM_MODEL', 'claude-fable-5-2'),
+  LLM_EFFORT: str('LLM_EFFORT', 'low'),
+  LLM_FAIL_POLICY: str('LLM_FAIL_POLICY', 'veto'), // veto | approve  (what to do if the API call fails)
+};
+
+if (MODE === 'testnet' && !/^0x[0-9a-fA-F]{64}$/.test(config.HL_API_PRIVATE_KEY)) {
+  throw new Error('MODE=testnet requires HL_API_PRIVATE_KEY (0x + 64 hex chars) — the API wallet key from app.hyperliquid-testnet.xyz/API. See README.');
+}
+if (config.HL_ACCOUNT_ADDRESS && !/^0x[0-9a-fA-F]{40}$/.test(config.HL_ACCOUNT_ADDRESS)) {
+  throw new Error('HL_ACCOUNT_ADDRESS must be a 0x-prefixed 40-hex-char address.');
+}
+
+if (leverage > LEVERAGE_HARD_CAP) {
+  console.warn(`[config] LEVERAGE=${leverage} capped to ${LEVERAGE_HARD_CAP}`);
+}

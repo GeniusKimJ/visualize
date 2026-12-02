@@ -1,0 +1,121 @@
+# HL Desk — Hyperliquid 테스트넷 자동매매 데스크
+
+Hyperliquid 무기한 선물용 자동매매 봇과 실시간 대시보드입니다.
+
+![dashboard](docs/dashboard.png)
+
+**페이퍼(모의) 모드**와 **테스트넷 실주문 모드**만 지원합니다. 메인넷 주문 코드는 의도적으로 넣지 않았습니다.
+서명 단계에서도 메인넷 서명을 거부합니다.
+
+```
+시세 수집(REST)        6개 신호(seed)          판정            리스크 체크         브로커
+allMids / l2Book  →  모멘텀 · 오더플로우  →  가중합 score  →  임계값 · 변동성  →  paper: 모의 체결
+recentTrades         펀딩 · OI · 유동성       (−1 ~ +1)        쿨다운 · 동시포지션    testnet: IOC 주문
+candles / ctxs       변동성(게이트)          (+선택: LLM 승인/거부)  일일손실 한도        + 거래소 SL/TP 트리거
+```
+
+## 빠른 시작 (페이퍼 모드, 키 불필요)
+
+```bash
+cd apps/hl-testnet-desk
+npm install
+cp .env.example .env        # 기본값: MODE=paper, DATA_NET=mainnet
+npm start                   # → http://127.0.0.1:8787
+```
+
+- 페이퍼 모드는 **메인넷 실시세를 읽기만** 하고, 체결은 내부에서 시뮬레이션합니다.
+  수수료 0.045%, 슬리피지, 시간당 펀딩비, 청산가를 반영합니다.
+- 시작 후 약 90초 동안은 워밍업입니다. 오더북, OI, 체결 데이터가 모이기 전에는 진입하지 않습니다.
+- 상태는 `data/paper-state.json`에 저장되어, 재시작해도 거래 기록과 잔고가 유지됩니다.
+
+## 테스트넷 실주문 모드
+
+1. https://app.hyperliquid-testnet.xyz 에서 지갑을 연결하고 Faucet으로 테스트 USDC를 받습니다.
+   (Faucet 정책상 같은 주소로 메인넷 입금 이력이 필요할 수 있습니다.)
+2. https://app.hyperliquid-testnet.xyz/API 에서 **API 지갑**을 생성하고 승인합니다.
+   API 지갑은 주문과 취소만 할 수 있고 **출금은 불가능**합니다.
+3. `.env`를 다음과 같이 설정합니다.
+   ```
+   MODE=testnet
+   HL_ACCOUNT_ADDRESS=0x메인지갑주소
+   HL_API_PRIVATE_KEY=0xAPI지갑개인키
+   ```
+4. `npm run verify-signing`을 실행합니다. 임시 키로 서명해서 테스트넷이 같은 주소를 복원하는지 확인합니다. 자금이 필요 없습니다.
+5. `npm start`
+
+테스트넷 모드의 동작:
+
+- 진입은 슬리피지 1% 범위의 IOC 지정가 주문(사실상 시장가)으로 합니다.
+- 체결 직후 **거래소 자체 SL/TP 트리거 주문**(reduce-only)을 겁니다. 봇이 꺼져도 손절은 거래소에 남습니다.
+- SL 주문이 거부되면 포지션을 즉시 청산합니다.
+- 4초마다 `clearinghouseState`로 실제 포지션과 동기화합니다. 포지션이 사라지면 `userFills`로 손익을 계산해 기록합니다.
+- 봇이 열지 않은 기존 포지션은 `EXT`로 표시만 하고 건드리지 않습니다.
+- 테스트넷은 호가가 얇고 일부 코인 가격이 깨져 있습니다. mark와 oracle이 5% 이상 차이 나는 코인은 자동으로 제외합니다.
+  현재 확인된 정상 코인은 BTC, ETH, BNB, DOGE, NEAR 정도입니다.
+
+## 6개 신호 (모두 휴리스틱, −1 ~ +1)
+
+| 신호 | 계산 | 가중치 |
+|---|---|---|
+| MOMENTUM | 1분봉 EMA9−EMA21 스프레드 + 5봉 ROC (5분 ATR로 정규화) | 0.30 |
+| ORDER FLOW | 최근 체결의 공격적 매수/매도 비율 60% + ±0.5% 호가 잔량 불균형 40% | 0.25 |
+| LIQ ZONES | 최근 60봉 스윙 고점/저점을 쓸고 되돌림(sweep & reclaim)하면 역방향 진입. 그 외에는 레인지 위치 기반 평균회귀. **청산맵 데이터가 아닌 근사치** | 0.20 |
+| OPEN INTEREST | 약 5분간 OI 증가와 가격 방향이 같으면 추세 확인. OI가 감소하면 약한 역추세 | 0.15 |
+| FUNDING | 시간당 펀딩비 기준 역추세. 롱이 과밀하면 숏 쪽으로 기울임 | 0.10 |
+| VOLATILITY | 5분 ATR%. 방향은 없고 **게이트**로만 씀. 너무 조용하거나 너무 거칠면 진입 금지, 높으면 비중 절반 | — |
+
+- `score`가 `ENTRY_THRESHOLD`(기본 0.35) 이상이면 진입 후보가 됩니다.
+- 화면의 `P(UP)`과 `EDGE`는 score를 변환한 **보정되지 않은 지표**입니다. 실제 승률이 아닙니다.
+
+## 리스크 관리 (기본값)
+
+| 항목 | 기본값 |
+|---|---|
+| 레버리지 | 3x (하드캡 10x, 코인별 최대 레버리지도 적용) |
+| 1회 증거금 | 자산의 20%. 고변동성일 때는 절반 |
+| 동시 포지션 | 최대 2개 |
+| 손절 / 익절 | 5분 ATR × 1.2 / × 2.0 (손절 최소 0.25%) |
+| 타임스톱 | 30분 |
+| 신호 반전 | 반대 방향 score가 임계값을 넘으면 청산 |
+| 쿨다운 | 청산 후 같은 코인 3분 |
+| 일일 손실 한도 | −5% 도달 시 전량 청산하고 그날(UTC) 진입 중지 |
+| 대시보드 버튼 | PAUSE / RESUME / KILL SWITCH(전량 청산 + 진입 중지), 포지션별 CLOSE |
+
+## 선택: LLM 판정 (영상의 "Fable verdict")
+
+`.env`에 `ANTHROPIC_API_KEY`를 넣으면 규칙 엔진이 고른 진입 후보를 `LLM_MODEL`(기본 `claude-fable-5-2`)이 **승인 또는 거부만** 합니다.
+
+- 사이즈, 손절, 익절은 바꾸지 않습니다. LLM이 스스로 거래를 만들지도 않습니다.
+- 응답은 JSON 스키마(structured output)로 받습니다. 판정 사유는 로그에 `OK`/`VETO`로 표시됩니다.
+- 판정에는 수 초가 걸립니다. 승인 후에도 신호가 유지되는지 다시 확인한 다음 진입합니다.
+- API 오류 시 기본 정책은 거부(`LLM_FAIL_POLICY=veto`)입니다.
+- 거부 응답(refusal)에 대비해 서버 측 fallback(`fallbacks: "default"`)을 켜 두었습니다.
+- 비용은 진입 후보마다 1회 호출입니다. 판정 횟수가 많으면 `ENTRY_THRESHOLD`를 높이세요.
+
+## 파일 구조
+
+```
+src/
+  config.js          환경변수 (.env)
+  server.js          HTTP + SSE + 제어 API (기본 127.0.0.1 바인딩)
+  engine.js          신호 → 랭킹 → (LLM) → 리스크 → 브로커, 로그와 상태 스냅샷
+  market.js          REST 폴링 (분당 가중치 약 800, 한도 1200 이내)
+  signals.js         6개 신호와 지표
+  llm.js             선택형 Claude 승인/거부
+  broker/paper.js    모의 체결
+  broker/testnet.js  테스트넷 실주문 + 동기화
+  hl/signing.js      EIP-712 + msgpack L1 서명 (메인넷 서명 차단)
+  hl/exchange.js     주문, 트리거, 레버리지, 취소 (테스트넷 URL 고정)
+  hl/format.js       가격(유효숫자 5자리, 소수 6−szDecimals)과 수량 반올림
+public/index.html    대시보드 (단일 파일, 외부 차트 라이브러리 없음)
+scripts/verify-signing.js
+test/core.test.js    npm test
+```
+
+## 주의
+
+- 이 봇은 **수익을 보장하지 않습니다.** 신호는 공개된 단순 지표의 조합이고, 백테스트도 하지 않았습니다.
+  페이퍼나 테스트넷 결과가 좋아도 실거래에서는 슬리피지, 레이턴시, 체결 우선순위 때문에 결과가 달라집니다.
+- 메인넷으로 옮기려면 코드 수정이 필요합니다. 그 전에 최소 수 주의 페이퍼 결과, 손실 한도, 세금과 규제를 먼저 검토하세요.
+- `.env`(개인키)는 절대 커밋하지 마세요. `.gitignore`에 포함되어 있습니다.
+- 클라우드 컨테이너처럼 HTTPS 프록시 뒤에서 실행할 때는 `NODE_USE_ENV_PROXY=1 npm start`로 실행하세요(Node 22.21 이상).
