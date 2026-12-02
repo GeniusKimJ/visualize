@@ -34,6 +34,33 @@ npm start                   # → 브라우저에서 http://127.0.0.1:8787
 - 시작 후 약 90초 동안은 워밍업입니다. 오더북, OI, 체결 데이터가 모이기 전에는 진입하지 않습니다.
 - 상태는 `data/paper-state.json`에 저장되어, 재시작해도 거래 기록과 잔고가 유지됩니다.
 
+## 서버에서 24시간 돌리기 (오라클 클라우드 등 Linux)
+
+Ubuntu / Debian / Oracle Linux, x86_64 또는 ARM(Ampere)을 지원합니다.
+
+```bash
+# 1) (권장) Tailscale — 대시보드를 인터넷에 열지 않고 내 기기에서만 보기
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up          # 출력되는 로그인 URL을 열어 같은 계정으로 승인
+
+# 2) HL Desk 설치 (업데이트도 같은 명령)
+curl -fsSL https://raw.githubusercontent.com/GeniusKimJ/visualize/ccr-c06e0c5a-hdsur5/apps/hl-testnet-desk/scripts/server/install.sh | sudo bash
+```
+- `/opt/node`에 Node.js를, `/opt/hl-desk`에 앱을 설치합니다. `hldesk` 사용자로 **systemd 서비스**(`hl-desk`)를 등록하고, 부팅하면 자동으로 시작하며 죽으면 10초 뒤 다시 켭니다.
+- Tailscale이 켜져 있으면 대시보드를 **Tailscale IP에만** 연결합니다(`HOST=100.x.x.x`, `REMOTE_ACCESS=1`). 설치가 끝나면 접속 주소와 토큰이 출력됩니다. 공인 IP와 오라클 보안 목록의 포트는 열 필요가 없고, 열지 마세요.
+- 다시 실행하면 코드만 갱신하고 `.env`와 `data/`는 유지합니다.
+
+| 작업 | 명령 |
+|---|---|
+| 로그 보기 | `journalctl -u hl-desk -f` |
+| 재시작 | `sudo systemctl restart hl-desk` |
+| 설정 변경 | `sudo nano /opt/hl-desk/.env` → 재시작 |
+| 토큰 확인 | `sudo grep DASHBOARD_TOKEN /opt/hl-desk/.env` |
+| 중지 / 자동시작 해제 | `sudo systemctl disable --now hl-desk` |
+
+- PC의 페이퍼 기록을 이어가려면 PC의 `data\paper-state.json`과 `data\paper-learn.json`을 서버의 `/opt/hl-desk/data/`로 복사한 뒤 `sudo chown -R hldesk:hldesk /opt/hl-desk/data`를 실행하고 재시작하세요.
+- **같은 API 키로 PC와 서버를 동시에 테스트넷 모드로 돌리지 마세요.** 주문이 두 번 나갑니다. 페이퍼 모드는 동시에 돌려도 서로 영향이 없습니다.
+
 ## 실행 파일(.exe)로 쓰기
 
 Node.js 설치 없이 `HL-Desk.exe` 하나로 실행할 수 있습니다(Node 단일 실행 파일, SEA).
@@ -195,6 +222,7 @@ src/
   hl/format.js       가격(유효숫자 5자리, 소수 6−szDecimals)과 수량 반올림
 public/index.html    대시보드 (단일 파일, 외부 차트 라이브러리 없음)
 scripts/verify-signing.js
+scripts/server/install.sh   서버 설치·업데이트 (systemd + Tailscale)
 test/core.test.js    npm test
 ```
 
