@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HL Desk · Testnet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #0b0606; --panel: #130a0a; --panel2: #1a0e0d; --line: #2b1715; --line2: #3a1f1c;
+    --text: #eadbd4; --muted: #8b7470; --dim: #5c4a46;
+    --accent: #ff7a3d; --green: #2ee59d; --red: #ff4d63; --pink: #ff6f8c; --yellow: #ffd166; --blue: #6aa8ff; --purple: #b18cff; --cyan: #5ee1e6;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 12px; }
+  body { padding: 10px; min-width: 360px; }
+  .wrap { max-width: 1500px; margin: 0 auto; display: grid; gap: 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; position: relative; min-width: 0; }
+  .ptitle { font-size: 10px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .ptitle .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .ptitle .right { margin-left: auto; color: var(--accent); }
+  .pos { color: var(--green); } .neg { color: var(--red); } .mut { color: var(--muted); }
+
+  /* header */
+  header { display: grid; grid-template-columns: auto 1fr auto auto; gap: 16px; align-items: center; padding: 8px 12px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .bot { width: 40px; height: 40px; border-radius: 8px; background: #2a1410; border: 1px solid #5a2a1c; display: grid; place-items: center; }
+  .brand h1 { margin: 0; font-size: 20px; letter-spacing: .04em; color: var(--accent); font-weight: 700; }
+  .brand h1 span { color: var(--text); }
+  .chips { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+  .chip { font-size: 9px; padding: 2px 6px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line2); color: var(--muted); letter-spacing: .08em; }
+  .chip.live { background: var(--accent); color: #1a0a05; border-color: var(--accent); font-weight: 700; }
+  .chip.warn { background: #3a0f15; color: var(--red); border-color: #6b1b26; font-weight: 700; }
+  .hstats { display: flex; gap: 22px; justify-self: end; }
+  .hstat .k { font-size: 9px; color: var(--muted); letter-spacing: .1em; }
+  .hstat .v { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .clock { text-align: right; }
+  .clock .v { font-size: 20px; font-weight: 700; }
+  .clock .k { font-size: 9px; color: var(--muted); }
+
+  .tickerbar { display: flex; align-items: center; gap: 10px; overflow: hidden; padding: 5px 10px; }
+  .tickerbar .tag { flex: none; background: var(--red); color: #fff; font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 3px; letter-spacing: .1em; }
+  .marquee { overflow: hidden; white-space: nowrap; flex: 1; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+  .marquee .inner { display: inline-block; padding-left: 100%; animation: scroll 45s linear infinite; color: var(--muted); font-size: 11px; }
+  .marquee .inner b { color: var(--text); font-weight: 500; margin-right: 28px; }
+  @keyframes scroll { to { transform: translateX(-100%); } }
+
+  /* row 2 */
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .big { font-size: 34px; font-weight: 700; letter-spacing: -.01em; }
+  .sub { font-size: 10px; color: var(--muted); letter-spacing: .1em; }
+  .today { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line2); border-radius: 4px; padding: 7px 10px; background: var(--panel2); }
+  .today .mult { color: var(--accent); font-weight: 700; }
+  .ls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ls .n { font-size: 30px; font-weight: 700; }
+  .ls .lbl { font-size: 10px; color: var(--muted); margin-left: 4px; }
+  .lsbar { height: 8px; border-radius: 4px; background: var(--red); overflow: hidden; margin-top: 10px; }
+  .lsbar i { display: block; height: 100%; background: var(--green); transition: width .5s; }
+  .lsfoot { display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: var(--muted); }
+  .badge { display: inline-block; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; letter-spacing: .06em; }
+  .b-long { background: var(--green); color: #052016; } .b-short { background: var(--red); color: #fff; } .b-flat { background: var(--line2); color: var(--muted); }
+
+  /* ring */
+  .ringpanel { display: grid; grid-template-columns: 1fr 300px; gap: 10px; }
+  #ring { width: 100%; height: 440px; display: block; }
+  .live h4 { margin: 0 0 6px; font-size: 10px; color: var(--muted); letter-spacing: .12em; font-weight: 500; }
+  .cards { display: grid; gap: 6px; max-height: 420px; overflow: auto; }
+  .card { border: 1px solid var(--line2); border-radius: 5px; padding: 7px 9px; background: var(--panel2); }
+  .card.open { border-color: #6b5a1f; background: #1d170b; }
+  .card.win { border-color: #1f5a3d; } .card.loss { border-color: #5a1f2a; }
+  .card .top { display: flex; align-items: center; gap: 6px; }
+  .card .top .t { margin-left: auto; font-size: 10px; color: var(--muted); }
+  .card .mid { font-size: 16px; font-weight: 700; margin: 3px 0 1px; }
+  .card .bot2 { font-size: 10px; color: var(--muted); }
+  .card button { float: right; margin-top: -2px; }
+  .coinic { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 7px; font-weight: 700; color: #120808; flex: none; }
+
+  /* row 4 */
+  .row4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .log { height: 360px; overflow: auto; font-size: 11px; }
+  .log .l { display: grid; grid-template-columns: 58px 46px 44px 1fr auto; gap: 6px; padding: 2px 0; border-bottom: 1px solid #1c100f; align-items: center; }
+  .log .l.new { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: #3a1f12; } to { background: transparent; } }
+  .tag { font-size: 9px; font-weight: 700; padding: 1px 0; border-radius: 3px; text-align: center; border: 1px solid; }
+  .t-OPEN { color: var(--yellow); border-color: #6b5a1f; } .t-FILL { color: var(--blue); border-color: #23406b; }
+  .t-STOP { color: var(--red); border-color: #6b1b26; } .t-TAKE { color: var(--green); border-color: #1f5a3d; }
+  .t-CLOSE { color: var(--text); border-color: var(--line2); } .t-SKIP { color: var(--muted); border-color: var(--line2); }
+  .t-RANK { color: var(--purple); border-color: #3d2a6b; } .t-SEED { color: var(--accent); border-color: #6b331c; }
+  .t-ASK { color: var(--cyan); border-color: #1f5a5c; } .t-OK { color: var(--green); border-color: #1f5a3d; }
+  .t-LEARN { color: #1a0a05; background: var(--yellow); border-color: var(--yellow); }
+  .t-VOTE { color: var(--cyan); border-color: #1f4a5c; } .t-SHDW { color: var(--purple); border-color: #3d2a6b; border-style: dashed; }
+  .t-VETO, .t-HALT, .t-KILL { color: #fff; background: #6b1b26; border-color: #6b1b26; } .t-WARN { color: var(--yellow); border-color: #6b5a1f; }
+  .tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 8px; }
+  .tabs button { background: var(--panel2); color: var(--muted); border: 1px solid var(--line2); padding: 6px; font: inherit; font-size: 10px; letter-spacing: .1em; border-radius: 4px; cursor: pointer; }
+  .tabs button.on { background: var(--accent); color: #1a0a05; border-color: var(--accent); font-weight: 700; }
+  .tabbody { height: 324px; position: relative; }
+  .tabbody > div { position: absolute; inset: 0; display: none; overflow: auto; }
+  .tabbody > div.on { display: block; }
+  canvas.fill { width: 100%; height: 100%; display: block; }
+  .coinsel { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+  .coinsel button { font: inherit; font-size: 10px; background: transparent; border: 1px solid var(--line2); color: var(--muted); border-radius: 3px; padding: 2px 6px; cursor: pointer; }
+  .coinsel button.on { color: var(--accent); border-color: var(--accent); }
+  .crow { display: grid; grid-template-columns: 22px 150px 1fr 90px; gap: 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid #1c100f; }
+  .crow .meta { font-size: 9px; color: var(--muted); }
+  .crow .bar { height: 5px; background: #1f1312; border-radius: 3px; overflow: hidden; }
+  .crow .bar i { display: block; height: 100%; }
+  .crow .pnl { text-align: right; font-weight: 700; }
+  .trow { display: grid; grid-template-columns: 52px 18px 44px 46px 30px 1fr 74px; gap: 6px; align-items: center; padding: 6px 4px; border-bottom: 1px solid #1c100f; font-size: 11px; }
+  .trow .pnl { text-align: right; font-weight: 700; }
+  .empty { color: var(--dim); text-align: center; padding: 40px 0; }
+  .lt { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .lt th { text-align: left; font-weight: 500; color: var(--muted); font-size: 9px; letter-spacing: .08em; padding: 4px; border-bottom: 1px solid var(--line2); }
+  .lt td { padding: 6px 4px; border-bottom: 1px solid #1c100f; vertical-align: top; }
+  .lt .nm { font-weight: 700; } .lt .md { font-size: 9px; color: var(--muted); }
+  .llmnote { font-size: 10px; color: var(--muted); margin: 6px 0 10px; line-height: 1.5; }
+  .lastv { font-size: 10px; padding: 3px 0; border-bottom: 1px solid #1c100f; }
+
+  /* controls */
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn { font: inherit; font-size: 11px; padding: 6px 12px; border-radius: 4px; border: 1px solid var(--line2); background: var(--panel2); color: var(--text); cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.kill { background: #3a0f15; color: var(--red); border-color: #6b1b26; font-weight: 700; }
+  .btn.small { padding: 2px 6px; font-size: 9px; }
+  .controls .info { margin-left: auto; color: var(--muted); font-size: 10px; }
+  .disclaimer { color: var(--dim); font-size: 10px; text-align: center; padding: 4px; }
+
+  .viewonly .controls .btn, .viewonly [data-close] { display: none; }
+  @media (max-width: 1100px) {
+    header { grid-template-columns: 1fr auto; }
+    .hstats { grid-column: 1 / -1; justify-self: start; }
+    .row2, .row4 { grid-template-columns: 1fr; }
+    .ringpanel { grid-template-columns: 1fr; }
+    #ring { height: 380px; }
+  }
+  @media (max-width: 640px) {
+    body { padding: 6px; font-size: 11px; }
+    .wrap { gap: 6px; }
+    header { gap: 8px; padding: 8px; }
+    .brand h1 { font-size: 15px; }
+    .bot { width: 32px; height: 32px; }
+    .hstats { gap: 14px; }
+    .hstat .v { font-size: 13px; }
+    .clock .v { font-size: 14px; }
+    .big { font-size: 26px; }
+    .ls .n { font-size: 24px; }
+    #ring { height: 300px; }
+    .cards { max-height: none; }
+    .log { height: 300px; font-size: 10px; }
+    .log .l { grid-template-columns: 52px 40px 38px 1fr; }
+    .log .l > :nth-child(5) { grid-column: 4; justify-self: end; }
+    .tabs button { padding: 6px 2px; font-size: 9px; letter-spacing: .04em; }
+    .tabbody { height: 360px; }
+    .crow { grid-template-columns: 22px 1fr 70px 80px; }
+    .trow { grid-template-columns: 40px 18px 36px 42px 1fr 64px; }
+    .trow > :nth-child(5) { display: none; }
+    .lt { font-size: 10px; }
+    .controls .info { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="panel">
+    <div class="brand">
+      <div class="bot">
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+          <rect x="3" y="6" width="20" height="15" rx="3" fill="#ff7a3d"/>
+          <rect x="11" y="2" width="4" height="4" fill="#ff7a3d"/>
+          <rect x="7" y="11" width="4" height="4" fill="#1a0a05"/>
+          <rect x="15" y="11" width="4" height="4" fill="#1a0a05"/>
+          <rect x="9" y="17" width="8" height="2" fill="#1a0a05"/>
+          <rect x="0" y="11" width="3" height="5" fill="#c45a2a"/>
+          <rect x="23" y="11" width="3" height="5" fill="#c45a2a"/>
+        </svg>
+      </div>
+      <div>
+        <h1>HL DESK <span>// TESTNET</span></h1>
+        <div class="chips" id="chips"></div>
+      </div>
+    </div>
+    <div></div>
+    <div class="hstats">
+      <div class="hstat"><div class="k">P(UP)*</div><div class="v" id="hp">—</div></div>
+      <div class="hstat"><div class="k">EDGE</div><div class="v" id="he">—</div></div>
+      <div class="hstat"><div class="k">TRADES</div><div class="v" id="ht">0</div></div>
+    </div>
+    <div class="clock"><div class="v" id="clock">--:--:-- UTC</div><div class="k" id="clockd">—</div></div>
+  </header>
+
+  <div class="panel tickerbar">
+    <span class="tag">LIVE FEED</span>
+    <div class="marquee"><span class="inner" id="ticker">connecting…</span></div>
+  </div>
+
+  <div class="row2">
+    <div class="panel">
+      <div class="ptitle"><span class="dot"></span>Wallet <span class="mut" id="acct"></span><span class="right" id="modeR"></span></div>
+      <div class="sub">ALL-TIME PNL</div>
+      <div class="big" id="allpnl">$0.00</div>
+      <div class="today"><span>TODAY <span class="mut" id="daystart">$0</span> → <b id="eq">$0</b></span><span class="mult" id="mult">1.00×</span></div>
+    </div>
+    <div class="panel">
+      <div class="ptitle"><span class="dot"></span>Long · Short · Today (UTC)</div>
+      <div class="ls">
+        <div><span class="n pos" id="ln">0</span><span class="lbl">LONGS</span><div id="lp" class="mut">$0.00</div><div class="sub" id="lw">win —</div></div>
+        <div><span class="n neg" id="sn">0</span><span class="lbl">SHORTS</span><div id="sp" class="mut">$0.00</div><div class="sub" id="sw">win —</div></div>
+      </div>
+      <div class="lsbar"><i id="lsbar" style="width:50%"></i></div>
+      <div class="lsfoot"><span id="nowpos">now: flat</span><span id="wr">win rate —</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="ptitle"><span class="dot"></span>Strand ring · 6 seeds → 1,900 strands → verdict <span class="right" id="ringR"></span></div>
+    <div class="ringpanel">
+      <canvas id="ring"></canvas>
+      <div class="live">
+        <h4>LIVE TRADES</h4>
+        <div class="cards" id="cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row4">
+    <div class="panel">
+      <div class="ptitle"><span class="dot"></span>Decision log <span class="mut" id="llmTag"></span><span class="right" id="logN"></span></div>
+      <div class="log" id="log"></div>
+    </div>
+    <div class="panel">
+      <div class="tabs" id="tabs">
+        <button data-t="chart" class="on">CHART</button><button data-t="coins">COINS</button><button data-t="trades">TRADES</button><button data-t="equity">EQUITY</button><button data-t="llm">LLM</button><button data-t="learn">LEARN</button>
+      </div>
+      <div class="tabbody">
+        <div data-p="chart" class="on" style="display:flex;flex-direction:column">
+          <div class="coinsel" id="coinsel"></div>
+          <div style="flex:1;min-height:0"><canvas class="fill" id="chart"></canvas></div>
+        </div>
+        <div data-p="coins" id="coinsP"></div>
+        <div data-p="trades" id="tradesP"></div>
+        <div data-p="equity"><canvas class="fill" id="eqc"></canvas></div>
+        <div data-p="llm" id="llmP"></div>
+        <div data-p="learn" id="learnP"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel controls">
+    <button class="btn" id="bPause">PAUSE</button>
+    <button class="btn" id="bResume">RESUME</button>
+    <button class="btn kill" id="bKill">KILL SWITCH · CLOSE ALL</button>
+    <span class="info" id="health">—</span>
+  </div>
+  <div class="disclaimer">* P(UP) and EDGE are heuristic scores from rule-based signals, not calibrated probabilities. Testnet / paper only — not investment advice.</div>
+</div>
+
+<script>
+var S = null;              // latest snapshot
+var lastLogId = 0;
+var tab = 'chart';
+var COLORS = { BTC: '#f7931a', ETH: '#8c8cff', SOL: '#14f195', BNB: '#f3ba2f', DOGE: '#c2a633', HYPE: '#50e3c2', LTC: '#8fb4ef', NEAR: '#00ec97', UNI: '#ff4fa3' };
+var C = { green: '#2ee59d', red: '#ff4d63', pink: '#ff6f8c', neutral: '#d9c7bd', accent: '#ff7a3d', muted: '#8b7470', line: '#2b1715', text: '#eadbd4' };
+
+function $(id) { return document.getElementById(id); }
+function coinColor(c) {
+  if (COLORS[c]) return COLORS[c];
+  var h = 0; for (var i = 0; i < c.length; i++) h = (h * 31 + c.charCodeAt(i)) % 360;
+  return 'hsl(' + h + ',70%,60%)';
+}
+function money(v, signed) {
+  if (v == null || isNaN(v)) return '—';
+  var s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (signed ? (v >= 0 ? '+' : '-') : (v < 0 ? '-' : '')) + '$' + s;
+}
+function px(p) { return p >= 1000 ? p.toFixed(1) : p >= 1 ? p.toFixed(3) : p.toPrecision(4); }
+function hhmm(t) { return new Date(t).toISOString().slice(11, 16); }
+function hhmmss(t) { return new Date(t).toISOString().slice(11, 19); }
+function cls(v) { return v > 0 ? 'pos' : v < 0 ? 'neg' : 'mut'; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function coinIcon(c) { return '<span class="coinic" style="background:' + coinColor(c) + '">' + esc(c.slice(0, 3)) + '</span>'; }
+function sideBadge(s) { return '<span class="badge ' + (s === 'long' ? 'b-long">LONG' : 'b-short">SHORT') + '</span>'; }
+
+function setupCanvas(cv) {
+  var r = cv.getBoundingClientRect();
+  var d = window.devicePixelRatio || 1;
+  var w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return { ctx: ctx, w: r.width, h: r.height };
+}
+
+/* ------------------------------------------------------------------ clock */
+setInterval(function () {
+  var d = new Date();
+  $('clock').textContent = d.toISOString().slice(11, 19) + ' UTC';
+  $('clockd').textContent = d.toUTCString().slice(0, 16).toUpperCase() + ' · HL PERPS';
+}, 500);
+
+/* ------------------------------------------------------------------ render */
+function render() {
+  var s = S; if (!s) return;
+  var chips = '<span class="chip ' + (s.mode === 'testnet' ? 'warn">TESTNET LIVE' : 'live">PAPER') + '</span>' +
+    '<span class="chip">DATA ' + s.dataNet.toUpperCase() + '</span>' +
+    '<span class="chip">' + s.risk.lev + 'x · ' + Math.round(s.risk.alloc * 100) + '% · MAX ' + s.risk.maxPos + '</span>' +
+    (s.paused ? '<span class="chip warn">PAUSED</span>' : '') + (s.halted ? '<span class="chip warn">HALTED · ' + esc(s.haltReason) + '</span>' : '');
+  $('chips').innerHTML = chips;
+  var fs = s.focusScore;
+  $('hp').textContent = fs ? (fs.pUp * 100).toFixed(1) + '%' : '—';
+  $('he').textContent = fs ? (fs.edge >= 0 ? '+' : '') + fs.edge.toFixed(2) : '—';
+  $('he').style.color = fs && fs.edge >= 0 ? C.green : C.muted;
+  $('ht').textContent = s.stats.total;
+
+  var tk = s.ticker.length ? s.ticker.slice().reverse() : ['waiting for first decisions…'];
+  var tkHtml = tk.map(function (x) { return '<b>' + esc(x) + '</b>'; }).join('');
+  if ($('ticker').getAttribute('data-k') !== tkHtml) { $('ticker').innerHTML = tkHtml; $('ticker').setAttribute('data-k', tkHtml); }
+
+  // wallet
+  var w = s.wallet;
+  $('acct').textContent = s.account ? '· ' + s.account.slice(0, 6) + '…' + s.account.slice(-4) : '· paper';
+  $('modeR').textContent = s.mode.toUpperCase();
+  $('allpnl').textContent = money(w.allTime, true);
+  $('allpnl').className = 'big ' + cls(w.allTime);
+  $('daystart').textContent = money(w.dayStart);
+  $('eq').textContent = money(w.equity);
+  $('mult').textContent = w.mult.toFixed(3) + '×';
+
+  // long / short
+  var L = s.stats.longs, Sh = s.stats.shorts;
+  $('ln').textContent = L.n; $('sn').textContent = Sh.n;
+  $('lp').textContent = money(L.pnl, true); $('lp').className = cls(L.pnl);
+  $('sp').textContent = money(Sh.pnl, true); $('sp').className = cls(Sh.pnl);
+  $('lw').textContent = 'win ' + (L.n ? Math.round(L.wins / L.n * 100) + '%' : '—');
+  $('sw').textContent = 'win ' + (Sh.n ? Math.round(Sh.wins / Sh.n * 100) + '%' : '—');
+  $('lsbar').style.width = (L.n + Sh.n ? L.n / (L.n + Sh.n) * 100 : 50) + '%';
+  var wins = L.wins + Sh.wins, n = L.n + Sh.n;
+  $('wr').textContent = 'win rate ' + (n ? (wins / n * 100).toFixed(1) + '% · ' + wins + 'W / ' + (n - wins) + 'L' : '—');
+  var p0 = s.positions[s.positions.length - 1];
+  $('nowpos').innerHTML = 'now: ' + (p0 ? sideBadge(p0.side) + ' ' + esc(p0.coin) + ' ' + p0.lev + 'x' : 'flat');
+
+  $('ringR').textContent = s.verdict.coin ? s.verdict.coin + (s.verdict.dir > 0 ? ' UP' : s.verdict.dir < 0 ? ' DOWN' : '') + ' · ' + (s.positions.length ? 'IN TRADE' : 'SCANNING') : '';
+
+  renderCards(s);
+  renderLog(s);
+  renderTabs(s);
+  var lag = s.health.lastOk ? ((Date.now() - s.health.lastOk) / 1000).toFixed(0) : '?';
+  $('health').textContent = 'data ' + lag + 's ago · errors ' + s.health.errors + (s.llm.enabled ? ' · LLM ' + s.llm.model : ' · LLM off');
+  $('llmTag').textContent = s.llm.enabled ? '· verdict by ' + s.llm.model : '· rule engine';
+  $('logN').textContent = s.log.length + ' lines';
+}
+
+function renderCards(s) {
+  var h = '';
+  s.positions.slice().reverse().forEach(function (p) {
+    var roe = p.margin ? p.upnl / p.margin * 100 : 0;
+    h += '<div class="card open"><div class="top">' + coinIcon(p.coin) + '<b>' + esc(p.coin) + '</b>' + sideBadge(p.side) +
+      (p.managed === false ? '<span class="badge b-flat">EXT</span>' : '') +
+      '<span class="t">' + (p.openedAt ? hhmm(p.openedAt) : '') + '</span></div>' +
+      '<div class="mid ' + cls(p.upnl) + '">' + money(p.upnl, true) + ' <span style="font-size:11px">' + roe.toFixed(1) + '%</span></div>' +
+      '<div class="bot2">' + p.lev + 'x · entry ' + px(p.entry) + ' · mark ' + px(p.mark) +
+      (p.managed !== false ? ' <button class="btn small" data-close="' + esc(p.coin) + '">CLOSE</button>' : '') + '</div>' +
+      '<div class="bot2">SL ' + (p.sl ? px(p.sl) : '—') + ' · TP ' + (p.tp ? px(p.tp) : '—') + '</div></div>';
+  });
+  s.trades.slice(-8).reverse().forEach(function (t) {
+    h += '<div class="card ' + (t.pnl >= 0 ? 'win' : 'loss') + '"><div class="top">' + coinIcon(t.coin) + '<b>' + esc(t.coin) + '</b>' + sideBadge(t.side) +
+      '<span class="t">' + hhmm(t.closedAt) + '</span></div>' +
+      '<div class="mid ' + cls(t.pnl) + '">' + money(t.pnl, true) + '</div>' +
+      '<div class="bot2">' + t.lev + 'x · ' + px(t.entry) + ' → ' + px(t.exit) + ' · ' + esc(t.reason) + '</div></div>';
+  });
+  if (!h) h = '<div class="empty">no trades yet</div>';
+  if ($('cards').getAttribute('data-k') !== h) { $('cards').innerHTML = h; $('cards').setAttribute('data-k', h); }
+}
+
+function renderLog(s) {
+  var box = $('log');
+  var atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  var frag = '';
+  s.log.forEach(function (l) {
+    if (l.id <= lastLogId) return;
+    frag += '<div class="l' + (lastLogId ? ' new' : '') + '"><span class="mut">' + hhmmss(l.t) + '</span><span class="tag t-' + l.tag + '">' + l.tag + '</span>' +
+      '<b>' + esc(l.coin) + '</b><span>' + esc(l.text) + '</span><span class="' + cls(l.pnl) + '">' + (l.pnl != null ? money(l.pnl, true) : '') + '</span></div>';
+  });
+  if (frag) {
+    box.insertAdjacentHTML('beforeend', frag);
+    lastLogId = s.log[s.log.length - 1].id;
+    while (box.children.length > 300) box.removeChild(box.firstChild);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+}
+
+/* ------------------------------------------------------------------ tabs */
+$('tabs').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  tab = b.getAttribute('data-t');
+  [].forEach.call($('tabs').children, function (x) { x.classList.toggle('on', x === b); });
+  [].forEach.call(document.querySelectorAll('.tabbody > div'), function (p) {
+    var on = p.getAttribute('data-p') === tab;
+    p.classList.toggle('on', on);
+    p.style.display = on ? (tab === 'chart' ? 'flex' : 'block') : 'none';
+  });
+  renderTabs(S);
+});
+$('coinsel').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  post('/api/chart?coin=' + encodeURIComponent(b.getAttribute('data-c')));
+});
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-close]'); if (!b) return;
+  if (confirm('Close ' + b.getAttribute('data-close') + ' position now?')) post('/api/close?coin=' + encodeURIComponent(b.getAttribute('data-close')));
+});
+
+function renderTabs(s) {
+  if (!s) return;
+  if (tab === 'chart') drawChart(s);
+  if (tab === 'coins') renderCoins(s);
+  if (tab === 'trades') renderTrades(s);
+  if (tab === 'equity') drawEquity(s);
+  if (tab === 'llm') renderLlm(s);
+  if (tab === 'learn') renderLearn(s);
+}
+
+var LKEYS = ['momentum', 'flow', 'funding', 'oi', 'liq'];
+var LNAMES = { momentum: 'MOMENTUM', flow: 'ORDER FLOW', funding: 'FUNDING', oi: 'OPEN INT.', liq: 'LIQ ZONES' };
+function wbar(v, col) { return '<span style="display:inline-block;width:' + Math.round(v * 120) + 'px;height:6px;border-radius:3px;background:' + col + ';vertical-align:middle;margin-right:6px"></span>' + v.toFixed(2); }
+function duelCell(d) { return d.n ? d.n + ' · ' + Math.round(d.winRate * 100) + '% · <span class="' + cls(d.avgPct) + '">' + pct(d.avgPct) + '</span>' : '<span class="mut">—</span>'; }
+function renderLearn(s) {
+  var L = s.learn, h = '';
+  if (!L || L.mode === 'off') { $('learnP').innerHTML = '<div class="empty">self-learning is OFF<br><br>.env 에서 LEARN=shadow (또는 auto) 로 켜세요.</div>'; return; }
+  var status;
+  if (L.samples < L.minSamples) status = '데이터 수집 중 · ' + L.samples + ' / ' + L.minSamples + ' samples (' + Math.round(L.samples / L.minSamples * 100) + '%)';
+  else if (!L.challenger) status = '도전자 없음 · 다음 학습 ' + (L.nextTrainAt ? hhmm(L.nextTrainAt) + ' UTC' : '곧');
+  else if (L.recommended) status = '<b class="pos">도전자가 챔피언을 이겼습니다 — 승인하면 교체됩니다</b>';
+  else status = '대결 중 · 도전자 ' + L.duel.challenger.n + ' / ' + L.minTrades + ' trades';
+  h += '<div class="llmnote">mode <b style="color:var(--accent)">' + esc(L.mode) + '</b> · ' + status + '<br>' +
+    'samples ' + L.samples + ' (pending ' + L.pending + ') · ' + (L.sampleSec >= 60 ? (L.sampleSec / 60) + '분' : L.sampleSec + '초') + '마다 신호 기록 → ' + L.horizonMin + '분 뒤 가격으로 정답 → ' + (L.everyH >= 1 ? L.everyH + '시간' : Math.round(L.everyH * 60) + '분') + '마다 최근 ' + L.windowDays + '일 데이터로 학습 (70% 학습 / 30% 검증)</div>';
+  h += '<table class="lt"><tr><th>SIGNAL</th><th>CHAMPION (live)</th><th>CHALLENGER</th></tr>';
+  LKEYS.forEach(function (k) {
+    var c = L.champion[k], n = L.challenger ? L.challenger[k] : null;
+    h += '<tr><td class="nm">' + LNAMES[k] + '</td><td>' + wbar(c, 'var(--accent)') + '</td><td>' + (n == null ? '<span class="mut">—</span>' : wbar(n, 'var(--cyan)') + ' <span class="' + cls(n - c) + '">' + (n - c >= 0 ? '+' : '') + (n - c).toFixed(2) + '</span>') + '</td></tr>';
+  });
+  h += '</table>';
+  var d = L.duel;
+  h += '<div class="llmnote" style="margin-top:10px">VIRTUAL DUEL since ' + hhmm(d.since) + ' · n · win% · avg move (net of fees)</div>';
+  h += '<table class="lt"><tr><th></th><th>CHAMPION</th><th>CHALLENGER</th></tr><tr><td class="nm">TRADES</td><td>' + duelCell(d.champion) + '</td><td>' + (L.challenger ? duelCell(d.challenger) : '<span class="mut">—</span>') + '</td></tr></table>';
+  var t = L.lastTrain;
+  if (t) {
+    h += '<div class="llmnote" style="margin-top:10px">LAST TRAINING ' + hhmm(t.t) + ' · ' + esc(t.reason) + ' — ' +
+      (t.ok ? t.samples + ' samples · validation: candidate ' + pct(t.validCandidate.avgRetPct) + ' vs champion ' + pct(t.validChampion.avgRetPct) + ' → ' + (t.adopted ? '<b class="pos">adopted as challenger</b>' : 'not adopted') : esc(t.note)) + '</div>';
+  }
+  h += '<div class="controls" style="padding:4px 0;gap:6px">' +
+    '<button class="btn" data-learn="train">TRAIN NOW</button>' +
+    (L.challenger ? '<button class="btn" data-learn="promote" style="border-color:var(--green);color:var(--green)">PROMOTE CHALLENGER</button>' : '') +
+    (L.history.length > 1 ? '<button class="btn" data-learn="rollback">ROLLBACK</button>' : '') + '</div>';
+  h += '<div class="llmnote" style="margin-top:6px">HISTORY</div>';
+  L.history.slice().reverse().forEach(function (x) {
+    h += '<div class="lastv"><span class="mut">' + new Date(x.t).toISOString().slice(5, 16).replace('T', ' ') + '</span> ' + esc(x.note) + ' <span class="mut">' + LKEYS.map(function (k) { return k.slice(0, 3) + ' ' + x.weights[k].toFixed(2); }).join(' · ') + '</span></div>';
+  });
+  $('learnP').innerHTML = h;
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-learn]'); if (!b) return;
+  var a = b.getAttribute('data-learn');
+  var msg = { train: '지금 학습을 실행할까요?', promote: '도전자 가중치를 실제 매매(챔피언)에 적용할까요?', rollback: '이전 챔피언 가중치로 되돌릴까요?' }[a];
+  if (confirm(msg)) post('/api/learn/' + a).then(function () { setTimeout(function () { renderTabs(S); }, 800); });
+});
+
+function pct(v) { return v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%'; }
+function bucket(b) {
+  if (!b || !b.n) return '<span class="mut">—</span>';
+  return b.n + ' · ' + Math.round(b.winRate * 100) + '% · <span class="' + cls(b.avgPct) + '">' + pct(b.avgPct) + '</span>';
+}
+function renderLlm(s) {
+  var L = s.llm, h = '';
+  if (!L.enabled) {
+    h = '<div class="empty">LLM review is OFF<br><br>.env 에 ANTHROPIC_API_KEY 및/또는 XAI_API_KEY 를 넣고 재시작하세요.</div>';
+    $('llmP').innerHTML = h; return;
+  }
+  var sh = L.shadow.reviewers;
+  h += '<div class="llmnote">combine <b style="color:var(--accent)">' + esc(L.combine) + '</b> · ' + esc(L.model) +
+    (L.missing.length ? ' · <span class="neg">missing key: ' + esc(L.missing.join(', ')) + '</span>' : '') +
+    '<br>Every reviewed candidate is followed virtually (same SL/TP/time stop). Columns: n · win% · avg move (net of fees, unlevered). ' +
+    '<b>EDGE</b> = approve avg − veto avg; positive means the reviewer is filtering well. Shadow open: ' + L.shadow.open + '</div>';
+  h += '<table class="lt"><tr><th>REVIEWER</th><th>CALLS</th><th>APPROVED →</th><th>VETOED →</th><th>EDGE</th></tr>';
+  var rows = L.reviewers.map(function (r) { return { name: r.name, model: r.model, r: r }; }).concat([{ name: 'combined', model: L.combine, r: null }]);
+  rows.forEach(function (row) {
+    var st = sh[row.name] || {};
+    var calls = row.r ? row.r.calls + (row.r.failed ? ' <span class="neg">(' + row.r.failed + ' fail)</span>' : '') + '<div class="md">' + (row.r.avgLatencyMs != null ? (row.r.avgLatencyMs / 1000).toFixed(1) + 's avg' : '') + '</div>' : '';
+    h += '<tr><td><div class="nm">' + esc(row.name.toUpperCase()) + '</div><div class="md">' + esc(row.model) + '</div></td><td>' + calls + '</td>' +
+      '<td>' + bucket(st.approve) + '</td><td>' + bucket(st.veto) + '</td><td class="' + cls(st.edge) + '"><b>' + pct(st.edge) + '</b></td></tr>';
+  });
+  h += '</table>';
+  h += '<div class="llmnote" style="margin-top:12px">LAST VOTES</div>';
+  L.reviewers.forEach(function (r) {
+    var v = r.last;
+    h += '<div class="lastv"><b>' + esc(r.name) + '</b> ' + (v ? (v.decision === 'approve' ? '<span class="pos">✓ approve</span>' : '<span class="neg">✗ veto</span>') + ' ' + esc(v.coin) + ' ' + esc(v.side) + ' · ' + esc(v.reason) + ' <span class="mut">' + hhmm(v.at) + '</span>' : '<span class="mut">no votes yet</span>') + '</div>';
+  });
+  if (L.shadow.recent.length) {
+    h += '<div class="llmnote" style="margin-top:12px">SHADOW RESULTS</div>';
+    L.shadow.recent.slice().reverse().forEach(function (x) {
+      var vs = Object.keys(x.votes).filter(function (k) { return k !== 'combined'; }).map(function (k) { return k + (x.votes[k] === 'approve' ? '✓' : '✗'); }).join(' ');
+      h += '<div class="lastv"><span class="mut">' + hhmm(x.closedAt) + '</span> ' + esc(x.coin) + ' ' + esc(x.side) + ' · ' + esc(x.how) + ' <b class="' + cls(x.pct) + '">' + pct(x.pct) + '</b> <span class="mut">' + esc(vs) + '</span></div>';
+    });
+  }
+  $('llmP').innerHTML = h;
+}
+
+function renderCoins(s) {
+  var max = 1;
+  s.coins.forEach(function (c) { max = Math.max(max, Math.abs(c.pnl)); });
+  var h = s.coins.slice().sort(function (a, b) { return b.pnl - a.pnl; }).map(function (c) {
+    return '<div class="crow">' + coinIcon(c.coin) + '<div><b>' + esc(c.coin) + '</b><div class="meta">' + c.n + ' tr · ' + (c.n ? Math.round(c.wins / c.n * 100) : 0) + '% · s ' + (c.score >= 0 ? '+' : '') + c.score.toFixed(2) + '</div></div>' +
+      '<div class="bar"><i style="width:' + (Math.abs(c.pnl) / max * 100) + '%;background:' + (c.pnl >= 0 ? C.green : C.red) + '"></i></div>' +
+      '<div class="pnl ' + cls(c.pnl) + '">' + money(c.pnl, true) + '</div></div>';
+  }).join('');
+  $('coinsP').innerHTML = h;
+}
+
+function renderTrades(s) {
+  var h = s.trades.slice().reverse().map(function (t) {
+    return '<div class="trow"><span class="mut">' + hhmm(t.closedAt) + '</span>' + coinIcon(t.coin) + '<b>' + esc(t.coin) + '</b>' + sideBadge(t.side) +
+      '<span class="mut">' + t.lev + 'x</span><span class="mut">' + esc(t.reason) + '</span><span class="pnl ' + cls(t.pnl) + '">' + money(t.pnl, true) + '</span></div>';
+  }).join('');
+  $('tradesP').innerHTML = h || '<div class="empty">no closed trades yet</div>';
+}
+
+function drawChart(s) {
+  var ch = s.chart; if (!ch) return;
+  var sel = s.coins.map(function (c) { return '<button data-c="' + c.coin + '" class="' + (c.coin === ch.coin ? 'on' : '') + '">' + c.coin + '</button>'; }).join('');
+  if ($('coinsel').getAttribute('data-k') !== sel) { $('coinsel').innerHTML = sel; $('coinsel').setAttribute('data-k', sel); }
+  var o = setupCanvas($('chart')), ctx = o.ctx, W = o.w, H = o.h;
+  ctx.clearRect(0, 0, W, H);
+  var cs = ch.candles; if (cs.length < 2) return;
+  var padR = 62, padT = 22, volH = 34, plotH = H - padT - volH - 16;
+  var lo = Infinity, hi = -Infinity, vmax = 0;
+  cs.forEach(function (c) { lo = Math.min(lo, c.l); hi = Math.max(hi, c.h); vmax = Math.max(vmax, c.v); });
+  var pos = ch.position;
+  if (pos) [pos.sl, pos.tp, pos.entry].forEach(function (v) { if (v) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  var span = hi - lo || hi * 0.001; lo -= span * 0.06; hi += span * 0.06;
+  var y = function (v) { return padT + (hi - v) / (hi - lo) * plotH; };
+  var bw = (W - padR) / cs.length;
+  var x = function (i) { return i * bw + bw / 2; };
+  var t0 = cs[0].t;
+  // title
+  ctx.font = '700 12px JetBrains Mono, monospace'; ctx.fillStyle = C.text;
+  ctx.fillText(ch.coin + '-PERP', 4, 13);
+  ctx.font = '10px JetBrains Mono, monospace'; ctx.fillStyle = C.muted;
+  var first = cs[0].o, chg = (ch.px - first) / first * 100;
+  var sub = (W > 520 ? '1m · HYPERLIQUID · ' : '') + 'last ' + px(ch.px) + ' ';
+  ctx.fillText(sub, 92, 13);
+  ctx.fillStyle = chg >= 0 ? C.green : C.red; ctx.fillText((chg >= 0 ? '+' : '') + chg.toFixed(2) + '% (2h)', 92 + ctx.measureText(sub).width, 13);
+  // grid + axis
+  ctx.strokeStyle = '#1f1211'; ctx.lineWidth = 1; ctx.fillStyle = C.muted;
+  for (var g = 0; g <= 4; g++) {
+    var gv = lo + (hi - lo) * g / 4, gy = y(gv);
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+    ctx.fillText(px(gv), W - padR + 6, gy + 3);
+  }
+  // candles + volume
+  cs.forEach(function (c, i) {
+    var up = c.c >= c.o, col = up ? C.green : C.red;
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(x(i), y(c.h)); ctx.lineTo(x(i), y(c.l)); ctx.stroke();
+    var top = y(Math.max(c.o, c.c)), bh = Math.max(1, Math.abs(y(c.o) - y(c.c)));
+    ctx.fillRect(x(i) - bw * 0.35, top, Math.max(1, bw * 0.7), bh);
+    var vh = vmax ? c.v / vmax * volH : 0;
+    ctx.globalAlpha = 0.35; ctx.fillRect(x(i) - bw * 0.35, H - 12 - vh, Math.max(1, bw * 0.7), vh); ctx.globalAlpha = 1;
+  });
+  // time labels
+  ctx.fillStyle = C.muted;
+  for (var k = 0; k < cs.length; k += 30) ctx.fillText(hhmm(cs[k].t), Math.max(0, x(k) - 14), H - 1);
+  // last price tag
+  hline(ctx, y(ch.px), W - padR, '#eadbd4', [2, 3]);
+  tagAt(ctx, W - padR + 2, y(ch.px), px(ch.px), '#eadbd4', '#120808');
+  // position lines
+  if (pos) {
+    hline(ctx, y(pos.entry), W - padR, C.accent, [4, 3]); label(ctx, 4, y(pos.entry) - 3, 'ENTRY ' + px(pos.entry), C.accent);
+    if (pos.tp) { hline(ctx, y(pos.tp), W - padR, C.green, [2, 4]); label(ctx, 4, y(pos.tp) - 3, 'TP ' + px(pos.tp), C.green); }
+    if (pos.sl) { hline(ctx, y(pos.sl), W - padR, C.red, [2, 4]); label(ctx, 4, y(pos.sl) - 3, 'SL ' + px(pos.sl), C.red); }
+  }
+  // trade markers
+  (ch.marks || []).forEach(function (m) {
+    if (!m.t || m.t < t0) return;
+    var i = Math.min(cs.length - 1, Math.floor((m.t - t0) / 60000));
+    var mx = x(i), my = y(m.px), col = m.kind === 'entry' ? (m.side === 'long' ? C.green : C.red) : C.accent;
+    ctx.fillStyle = col; ctx.beginPath();
+    if (m.kind === 'entry') { var d = m.side === 'long' ? 1 : -1; ctx.moveTo(mx, my); ctx.lineTo(mx - 5, my + 9 * d); ctx.lineTo(mx + 5, my + 9 * d); }
+    else ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+function hline(ctx, yy, x2, col, dash) { ctx.save(); ctx.setLineDash(dash); ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(x2, yy); ctx.stroke(); ctx.restore(); }
+function label(ctx, xx, yy, t, col) { ctx.fillStyle = col; ctx.font = '700 9px JetBrains Mono, monospace'; ctx.fillText(t, xx, yy); ctx.font = '10px JetBrains Mono, monospace'; }
+function tagAt(ctx, xx, yy, t, bg, fg) { ctx.fillStyle = bg; ctx.fillRect(xx, yy - 7, 58, 14); ctx.fillStyle = fg; ctx.fillText(t, xx + 3, yy + 3); }
+
+function drawEquity(s) {
+  var o = setupCanvas($('eqc')), ctx = o.ctx, W = o.w, H = o.h;
+  ctx.clearRect(0, 0, W, H);
+  var pts = s.equity.concat([{ t: s.t, v: s.wallet.equity }]);
+  ctx.font = '10px JetBrains Mono, monospace'; ctx.fillStyle = C.muted;
+  ctx.fillText('EQUITY · start ' + money(s.wallet.start) + ' → ' + money(s.wallet.equity), 4, 12);
+  if (pts.length < 2) { ctx.fillText('collecting…', W / 2 - 30, H / 2); return; }
+  var lo = Infinity, hi = -Infinity;
+  pts.forEach(function (p) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); });
+  var pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad;
+  var t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  var X = function (t) { return 4 + (t - t0) / (t1 - t0 || 1) * (W - 70); };
+  var Y = function (v) { return 22 + (hi - v) / (hi - lo) * (H - 40); };
+  ctx.strokeStyle = '#1f1211';
+  for (var g = 0; g <= 4; g++) { var gv = lo + (hi - lo) * g / 4; ctx.beginPath(); ctx.moveTo(4, Y(gv)); ctx.lineTo(W - 66, Y(gv)); ctx.stroke(); ctx.fillText(money(gv), W - 62, Y(gv) + 3); }
+  var up = pts[pts.length - 1].v >= pts[0].v, col = up ? C.green : C.red;
+  var grad = ctx.createLinearGradient(0, 22, 0, H - 18);
+  grad.addColorStop(0, up ? 'rgba(46,229,157,.25)' : 'rgba(255,77,99,.25)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.beginPath(); ctx.moveTo(X(pts[0].t), Y(pts[0].v));
+  pts.forEach(function (p) { ctx.lineTo(X(p.t), Y(p.v)); });
+  ctx.lineTo(X(t1), H - 18); ctx.lineTo(X(t0), H - 18); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+  ctx.beginPath(); pts.forEach(function (p, i) { if (i) ctx.lineTo(X(p.t), Y(p.v)); else ctx.moveTo(X(p.t), Y(p.v)); });
+  ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke(); ctx.lineWidth = 1;
+  ctx.fillStyle = C.muted; ctx.fillText(hhmm(t0), 4, H - 4); ctx.fillText(hhmm(t1), W - 104, H - 4);
+}
+
+/* ------------------------------------------------------------------ strand ring */
+var STRANDS = [];
+(function seed() {
+  var rnd = mulberry(7);
+  for (var i = 0; i < 1900; i++) {
+    STRANDS.push({ a: rnd() * Math.PI * 2, d: (rnd() - 0.5) * 2.6, r1: 0.62 + rnd() * 0.06, r2: 0.9 + rnd() * 0.14, k: 0.7 + rnd() * 0.5, sp: 0.6 + rnd() * 0.8, b: i % 3 });
+  }
+})();
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+var ringPhase = 0, ringCol = [217, 199, 189], lastFrame = 0;
+
+function lerpCol(target) { for (var i = 0; i < 3; i++) ringCol[i] += (target[i] - ringCol[i]) * 0.05; }
+
+function drawRing(ts) {
+  requestAnimationFrame(drawRing);
+  if (ts - lastFrame < 33) return; // ~30fps
+  var dt = Math.min(100, ts - lastFrame); lastFrame = ts;
+  var cv = $('ring'); if (!cv.offsetParent) return;
+  var o = setupCanvas(cv), ctx = o.ctx, W = o.w, H = o.h;
+  ctx.clearRect(0, 0, W, H);
+  var s = S;
+  var dir = s ? s.verdict.dir : 0;
+  lerpCol(dir > 0 ? [46, 229, 157] : dir < 0 ? [255, 111, 140] : [217, 199, 189]);
+  var rgb = ringCol.map(Math.round).join(',');
+  var leftW = W > 700 ? Math.min(250, W * 0.3) : 0;
+  var cx = leftW + (W - leftW) / 2, cy = H / 2;
+  var R = Math.min((W - leftW) * 0.36, H * 0.52), sy = 0.78;
+  ringPhase += dt * 0.00012 * (dir ? 2.2 : 1);
+
+  // signals column
+  if (s && leftW) {
+    var rows = s.signals, rowH = (H - 20) / 6;
+    rows.forEach(function (sg, i) {
+      var y0 = 14 + i * rowH;
+      ctx.font = '700 10px JetBrains Mono, monospace';
+      ctx.fillStyle = sg.key === 'flow' || sg.key === 'oi' ? C.accent : C.text;
+      ctx.fillText(sg.label, 4, y0 + 2);
+      ctx.font = '10px JetBrains Mono, monospace';
+      var val = sg.key === 'vol' ? sg.v.toFixed(2) + '%' : (sg.v >= 0 ? '+' : '') + sg.v.toFixed(2);
+      ctx.fillStyle = sg.key === 'vol' ? C.muted : (sg.v > 0.05 ? C.green : sg.v < -0.05 ? C.red : C.muted);
+      ctx.fillText(val, leftW - 70, y0 + 2);
+      ctx.fillStyle = C.muted; ctx.fillText(sg.note.slice(0, 26), 4, y0 + 14);
+      // sparkline
+      var hst = sg.hist, sx0 = 4, sx1 = leftW - 30, syc = y0 + rowH * 0.55, sh = rowH * 0.28;
+      var mn = sg.key === 'vol' ? Math.min.apply(null, hst.concat([0])) : -1, mx = sg.key === 'vol' ? Math.max.apply(null, hst.concat([0.01])) : 1;
+      ctx.beginPath();
+      var ex = sx1, ey = syc;
+      hst.forEach(function (v, j) {
+        var xx = sx0 + (j / Math.max(1, hst.length - 1)) * (sx1 - sx0);
+        var yy = syc + sh - ((v - mn) / (mx - mn || 1)) * sh * 2;
+        if (j) ctx.lineTo(xx, yy); else ctx.moveTo(xx, yy);
+        ex = xx; ey = yy;
+      });
+      ctx.strokeStyle = 'rgba(234,219,212,.55)'; ctx.lineWidth = 1; ctx.stroke();
+      // connector into the ring
+      var ang = Math.PI - (i - 2.5) * 0.2;
+      var tx = cx + Math.cos(ang) * R * 1.05, ty = cy + Math.sin(ang) * R * 1.05 * sy;
+      var strength = sg.key === 'vol' ? 0.3 : Math.min(1, Math.abs(sg.v));
+      ctx.beginPath(); ctx.moveTo(sx1 + 6, ey);
+      ctx.bezierCurveTo(sx1 + 60, ey, tx - 60, ty, tx, ty);
+      ctx.strokeStyle = sg.key === 'vol' ? 'rgba(139,116,112,.5)' : (sg.v >= 0 ? 'rgba(46,229,157,' : 'rgba(255,77,99,') + (0.15 + strength * 0.75) + ')';
+      ctx.lineWidth = 1 + strength * 1.6; ctx.stroke(); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(sx1 + 6, ey, 3.5, 0, Math.PI * 2); ctx.strokeStyle = C.accent; ctx.stroke();
+    });
+  }
+
+  // ticks around the ring
+  var score = s && s.focusScore ? s.focusScore.score : 0;
+  ctx.strokeStyle = 'rgba(' + rgb + ',.45)';
+  for (var t = 0; t < 140; t++) {
+    var a = t / 140 * Math.PI * 2 + ringPhase * 0.3;
+    var len = 4 + (Math.sin(t * 1.7 + ringPhase * 6) * 0.5 + 0.5) * 6 * (0.4 + Math.abs(score));
+    var r0 = R * 1.1, r1 = r0 + len;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * sy); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * sy); ctx.stroke();
+  }
+
+  // strands (3 alpha buckets → 3 strokes)
+  var alphas = [0.06, 0.11, 0.18];
+  for (var b = 0; b < 3; b++) {
+    ctx.beginPath();
+    for (var i2 = 0; i2 < STRANDS.length; i2++) {
+      var st = STRANDS[i2]; if (st.b !== b) continue;
+      var a1 = st.a + ringPhase * st.sp, a2 = a1 + st.d, am = (a1 + a2) / 2;
+      var x1 = cx + Math.cos(a1) * R * st.r1, y1 = cy + Math.sin(a1) * R * st.r1 * sy;
+      var x2 = cx + Math.cos(a2) * R * st.r2, y2 = cy + Math.sin(a2) * R * st.r2 * sy;
+      var cr = R * st.k;
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(cx + Math.cos(am) * cr, cy + Math.sin(am) * cr * sy, x2, y2);
+    }
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + alphas[b] + ')'; ctx.lineWidth = 0.7; ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+
+  // inner disc
+  var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.58);
+  g.addColorStop(0, '#3a1a10'); g.addColorStop(0.55, '#1a0c09'); g.addColorStop(1, 'rgba(11,6,6,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cx, cy, R * 0.6, R * 0.6 * sy, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(' + rgb + ',.35)'; ctx.beginPath(); ctx.ellipse(cx, cy, R * 0.6, R * 0.6 * sy, 0, 0, Math.PI * 2); ctx.stroke();
+  // robot
+  var u = Math.max(2, R * 0.022);
+  ctx.fillStyle = C.accent; ctx.fillRect(cx - 7 * u, cy - 9 * u, 14 * u, 10 * u); ctx.fillRect(cx - u, cy - 12 * u, 2 * u, 3 * u);
+  ctx.fillStyle = '#1a0a05'; ctx.fillRect(cx - 4.5 * u, cy - 6.5 * u, 3 * u, 3 * u); ctx.fillRect(cx + 1.5 * u, cy - 6.5 * u, 3 * u, 3 * u); ctx.fillRect(cx - 3 * u, cy - 2 * u, 6 * u, u);
+  ctx.fillStyle = '#c45a2a'; ctx.fillRect(cx - 9 * u, cy - 6 * u, 2 * u, 4 * u); ctx.fillRect(cx + 7 * u, cy - 6 * u, 2 * u, 4 * u);
+  // verdict text
+  ctx.font = '700 ' + Math.max(10, Math.round(R * 0.06)) + 'px JetBrains Mono, monospace';
+  ctx.textAlign = 'center'; ctx.fillStyle = C.text;
+  ctx.fillText(s ? s.verdict.text : 'CONNECTING', cx, cy + 9 * u);
+  if (s && s.focusScore) {
+    ctx.font = '10px JetBrains Mono, monospace'; ctx.fillStyle = C.muted;
+    ctx.fillText((s.focus || '') + ' score ' + (s.focusScore.score >= 0 ? '+' : '') + s.focusScore.score.toFixed(2), cx, cy + 9 * u + 14);
+  }
+  ctx.textAlign = 'left';
+
+  // orbiting coins
+  if (s) {
+    var n = s.coins.length;
+    s.coins.forEach(function (c, i) {
+      var a = i / n * Math.PI * 2 - ringPhase * 0.6;
+      var orx = R * 1.32, ory = Math.min(R * 1.32 * sy * 1.05, H / 2 - 30);
+      var x = cx + Math.cos(a) * orx, y = cy + Math.sin(a) * ory;
+      var foc = c.coin === s.focus;
+      if (foc) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(cx + Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.62 * sy);
+        ctx.strokeStyle = 'rgba(' + rgb + ',.9)'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1;
+      }
+      var rad = foc ? 14 : 10;
+      ctx.beginPath(); ctx.arc(x, y, rad + 3, 0, Math.PI * 2); ctx.fillStyle = '#0b0606'; ctx.fill();
+      if (c.held || foc) { ctx.strokeStyle = 'rgba(' + rgb + ',.9)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1; }
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fillStyle = coinColor(c.coin); ctx.fill();
+      ctx.fillStyle = '#120808'; ctx.font = '700 ' + (foc ? 8 : 7) + 'px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+      ctx.fillText(c.coin.slice(0, 4), x, y + 3);
+      ctx.fillStyle = c.score > 0.05 ? C.green : c.score < -0.05 ? C.red : C.muted; ctx.font = '9px JetBrains Mono, monospace';
+      ctx.fillText((c.score >= 0 ? '+' : '') + c.score.toFixed(2), x, y + rad + 13);
+      ctx.textAlign = 'left';
+    });
+  }
+}
+requestAnimationFrame(drawRing);
+
+/* ------------------------------------------------------------------ data + controls */
+function post(u) { return fetch(u, { method: 'POST' }).catch(function () {}); }
+$('bPause').onclick = function () { post('/api/pause'); };
+$('bResume').onclick = function () { post('/api/resume'); };
+$('bKill').onclick = function () { if (confirm('KILL SWITCH: close all bot positions and stop new entries?')) post('/api/kill'); };
+
+fetch('/api/me').then(function (r) { return r.json(); }).then(function (me) {
+  if (!me.canControl) {
+    document.body.classList.add('viewonly');
+    var tag = document.createElement('span'); tag.className = 'chip'; tag.textContent = 'VIEW ONLY'; tag.id = 'voChip';
+    document.querySelector('.controls').insertBefore(tag, document.querySelector('.controls .info'));
+  }
+}).catch(function () {});
+
+var es = new EventSource('/api/stream');
+es.onmessage = function (e) { try { S = JSON.parse(e.data); render(); } catch (err) { console.error(err); } };
+es.onerror = function () { $('health').textContent = 'disconnected — retrying…'; };
+window.addEventListener('resize', function () { renderTabs(S); });
+</script>
+</body>
+</html>
