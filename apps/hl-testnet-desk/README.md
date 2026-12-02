@@ -34,6 +34,15 @@ npm start                   # → 브라우저에서 http://127.0.0.1:8787
 - 시작 후 약 90초 동안은 워밍업입니다. 오더북, OI, 체결 데이터가 모이기 전에는 진입하지 않습니다.
 - 상태는 `data/paper-state.json`에 저장되어, 재시작해도 거래 기록과 잔고가 유지됩니다.
 
+## 실행 파일(.exe)로 쓰기
+
+Node.js 설치 없이 `HL-Desk.exe` 하나로 실행할 수 있습니다(Node 단일 실행 파일, SEA).
+
+- 실행: `HL-Desk.exe`를 더블클릭하면 콘솔 창이 뜨고 브라우저가 자동으로 열립니다.
+- 첫 실행: exe 옆에 `.env`(기본 페이퍼 모드)가 생깁니다. 거래 기록은 `data\`에 저장됩니다.
+- 보안 경고: 서명되지 않은 exe라서 SmartScreen 경고가 뜹니다. [추가 정보] → [실행]을 누르세요.
+- 직접 빌드: `npm run build:exe` → `dist/HL-Desk-win-x64/` 폴더가 만들어집니다. Windows, Linux 어디서든 빌드할 수 있고, 빌드한 Node와 같은 버전의 node.exe를 자동으로 내려받습니다.
+
 ## 테스트넷 실주문 모드
 
 1. https://app.hyperliquid-testnet.xyz 에서 지갑을 연결하고 Faucet으로 테스트 USDC를 받습니다.
@@ -103,6 +112,8 @@ npm start                   # → 브라우저에서 http://127.0.0.1:8787
 ```
 src/
   config.js          환경변수 (.env)
+  main.js            진입점 (오류 시 창 유지)
+  runtime.js         소스 실행과 exe 실행 경로 처리, 내장 자산
   server.js          HTTP + SSE + 제어 API (기본 127.0.0.1 바인딩)
   engine.js          신호 → 랭킹 → (LLM) → 리스크 → 브로커, 로그와 상태 스냅샷
   market.js          REST 폴링 (분당 가중치 약 800, 한도 1200 이내)

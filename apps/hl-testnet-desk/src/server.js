@@ -1,13 +1,13 @@
 // HTTP server: dashboard + Server-Sent Events stream + control endpoints.
 import http from 'node:http';
-import fs from 'node:fs';
-import path from 'node:path';
+import { exec } from 'node:child_process';
 import { config } from './config.js';
 import { Engine } from './engine.js';
+import { IS_SEA, readAsset } from './runtime.js';
 
 const engine = new Engine(config);
 const clients = new Set();
-const INDEX = path.join(config.ROOT, 'public', 'index.html');
+const INDEX_CACHED = IS_SEA ? readAsset('index.html') : null; // from source: re-read for live edits
 
 function json(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json' });
@@ -19,7 +19,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      return fs.createReadStream(INDEX).pipe(res);
+      return res.end(INDEX_CACHED ?? readAsset('index.html'));
     }
     if (req.method === 'GET' && url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -59,11 +59,27 @@ setInterval(() => {
   for (const c of clients) c.write(data);
 }, 1000);
 
+function openBrowser(url) {
+  const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+  exec(cmd, () => {});
+}
+
 async function main() {
-  await engine.start();
-  server.listen(config.PORT, config.HOST, () => {
-    console.log(`\n  HL desk (${config.MODE.toUpperCase()}, data=${config.DATA_NET}) → http://${config.HOST}:${config.PORT}\n`);
+  const url = `http://${config.HOST === '0.0.0.0' ? '127.0.0.1' : config.HOST}:${config.PORT}`;
+  const autoOpen = config.OPEN_BROWSER === '1' || (config.OPEN_BROWSER === 'auto' && IS_SEA);
+  // bind the port first so a second copy fails fast instead of trading twice
+  await new Promise((resolve, reject) => {
+    server.once('error', (e) => {
+      if (e.code === 'EADDRINUSE') {
+        if (autoOpen) openBrowser(url);
+        reject(new Error(`port ${config.PORT} is already in use — HL Desk is probably already running (${url}). Close the other window or change PORT in .env.`));
+      } else reject(e);
+    });
+    server.listen(config.PORT, config.HOST, resolve);
   });
+  await engine.start();
+  console.log(`\n  HL desk (${config.MODE.toUpperCase()}, data=${config.DATA_NET}) → ${url}\n  종료: Ctrl+C\n`);
+  if (autoOpen) openBrowser(url);
 }
 
 function shutdown() {
@@ -73,5 +89,6 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+process.on('SIGHUP', shutdown); // Windows: console window closed
 
-main().catch((e) => { console.error('fatal:', e.message); process.exit(1); });
+main().catch((e) => { throw e; }); // handled in main.js

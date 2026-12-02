@@ -1,10 +1,16 @@
 // Runtime configuration (env vars / .env file).
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { ROOT, IS_SEA, readAsset } from './runtime.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
+if (IS_SEA && !fs.existsSync(envFile)) {
+  // first run of the .exe: drop a default .env next to it for the user to edit
+  try {
+    fs.writeFileSync(envFile, readAsset('.env.example'));
+    console.log(`[config] created ${envFile} with default settings (paper mode)`);
+  } catch (e) { console.warn('[config] could not create .env:', e.message); }
+}
 if (fs.existsSync(envFile)) {
   try { process.loadEnvFile(envFile); } catch (e) { console.warn('[config] .env load failed:', e.message); }
 }
@@ -31,6 +37,7 @@ export const config = {
   DATA_NET,
   HOST: str('HOST', '127.0.0.1'),
   PORT: num('PORT', 8787),
+  OPEN_BROWSER: str('OPEN_BROWSER', 'auto'),    // auto (exe only) | 1 | 0
 
   COINS: str('COINS', 'BTC,ETH,SOL,BNB,DOGE,HYPE,LTC,NEAR,UNI').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean),
 
